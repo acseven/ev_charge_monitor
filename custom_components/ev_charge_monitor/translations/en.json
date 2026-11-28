@@ -22,10 +22,7 @@
             "name": "Name",
             "power_entity": "Charging power",
             "status_entity": "Charging status",
-            "charging_values": "Status values that mean \"charging\"",
             "plug_entity": "Plug state",
-            "plug_connected_values": "Plug values that mean \"connected\"",
-            "plug_disconnected_values": "Plug values that mean \"disconnected\"",
             "soc_entity": "State of charge",
             "tracker_entity": "Location tracker",
             "usable_capacity_kwh": "Usable battery capacity"
@@ -52,10 +49,7 @@
             "name": "Name",
             "power_entity": "Charging power",
             "status_entity": "Charging status",
-            "charging_values": "Status values that mean \"charging\"",
             "plug_entity": "Plug state",
-            "plug_connected_values": "Plug values that mean \"connected\"",
-            "plug_disconnected_values": "Plug values that mean \"disconnected\"",
             "soc_entity": "State of charge",
             "tracker_entity": "Location tracker",
             "usable_capacity_kwh": "Usable battery capacity"
@@ -71,6 +65,15 @@
                 "min_session_kwh": "Ignore sessions below"
               }
             }
+          }
+        },
+        "values": {
+          "title": "Status and plug values",
+          "description": "Pick the states that mean each thing, or type your own. The list shows the entity's own states when it has them.",
+          "data": {
+            "charging_values": "Status values that mean \"charging\"",
+            "plug_connected_values": "Plug values that mean \"connected\"",
+            "plug_disconnected_values": "Plug values that mean \"disconnected\""
           }
         }
       },

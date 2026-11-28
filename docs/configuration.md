@@ -63,11 +63,17 @@ Only **Charging power** is required. The other sensors make detection more robus
 | Field | Meaning |
 | --- | --- |
 | Charging power | The car's charging power sensor (W or kW). |
-| Charging status | Optional. With **Status values that mean "charging"** (default `Charging`). |
-| Plug state | Optional. With the connected / disconnected values (default `Connected` / `Disconnected`). |
+| Charging status | Optional. **Status values that mean "charging"** are in the second step (default `Charging`). |
+| Plug state | Optional. The connected / disconnected values are in the second step (default `Connected` / `Disconnected`). |
 | State of charge | Optional. Gives the SoC gained and the energy-vs-SoC check. |
 | Location tracker | Optional. Used only to find the zone when a session starts; coordinates are never stored. |
 | Usable battery capacity | For the energy-vs-SoC check (kWh). |
+
+When a charging status or a plug state is set, a second step asks for its values. For an enum
+sensor the list shows the sensor's own states; for a binary sensor it shows `on` and `off`, and
+`on` (charging, connected) and `off` (disconnected) are selected when no values are saved. You can
+also type your own values. For another sensor, type the values. A list you leave empty uses the
+default. When you remove the entity, its saved values stay.
 
 ### Advanced detection
 
