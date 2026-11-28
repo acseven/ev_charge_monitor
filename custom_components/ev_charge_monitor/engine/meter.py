@@ -229,6 +229,7 @@ class ExportRow:
     diff_pct: Decimal | None
     cost: Decimal | None
     status: str  # to_complete | verified | divergent | accepted
+    source: str = "live"  # live | imported | manual (rows only; the tables do not change)
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-friendly row (floats rounded for display)."""
@@ -245,6 +246,7 @@ class ExportRow:
             "diff_pct": num(self.diff_pct, 1),
             "cost": num(self.cost, 2),
             "status": self.status,
+            "source": self.source,
         }
 
 

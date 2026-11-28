@@ -123,6 +123,30 @@ export_meter_readings:
         select:
           options: [".", ","]
 
+match_meter_readings:
+  fields:
+    config_entry_id: *entry
+    location: *meter_location
+    start:
+      required: true
+      selector:
+        datetime:
+    end:
+      required: true
+      selector:
+        datetime:
+    window_min:
+      default: 120
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+    dry_run:
+      default: true
+      selector:
+        boolean:
+
 add_session:
   fields:
     config_entry_id: *entry

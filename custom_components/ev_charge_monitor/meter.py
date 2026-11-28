@@ -50,7 +50,7 @@ from .engine.meter import (
     suggest_start,
     validate,
 )
-from .engine.models import Session, hours_between, to_utc
+from .engine.models import Session, hours_between, session_source, to_utc
 from .store import StoredSession
 
 if TYPE_CHECKING:
@@ -63,6 +63,7 @@ ACTION_PREFIX = "EVCM_"
 TO_COMPLETE = "to_complete"
 ISSUE_PREFIX = "meter_divergent_"
 TAG_MAX_AGE = timedelta(days=30)
+MATCH_SLACK = timedelta(minutes=15)  # a photo a little before the end / after the start
 _NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 
 # ponytail: notification texts in code (en + pt); move to translations if more languages come.
@@ -174,7 +175,14 @@ class MeterLocation:
 
     # ------------------------------------------------------------------ views
     def _metered(self, records: list[StoredSession]) -> list[StoredSession]:
-        return [r for r in records if to_utc(r.session.end or r.session.start) >= self.since]
+        """Sessions since meter mode was turned on, and older ones with a linked reading."""
+        linked = {r.session_id for r in self.store.readings(self.id) if r.session_id}
+        return [
+            r
+            for r in records
+            if to_utc(r.session.end or r.session.start) >= self.since
+            or r.session.session_id in linked  # plan 02, 8.2: old readings meet old sessions
+        ]
 
     def sessions(self) -> list[StoredSession]:
         """Finished sessions at this location since meter mode was turned on."""
@@ -224,6 +232,7 @@ class MeterLocation:
                     diff_pct=None if check is None else check.diff_pct,
                     cost=None if s.cost is None else s.cost.total,
                     status=self.status(rec),
+                    source=session_source(s),
                 )
             )
         return out
@@ -359,6 +368,90 @@ class MeterLocation:
         self.store.meter_readings.remove(reading)
         self.changed(reading.session_id)
 
+    def match(
+        self, start: datetime, end: datetime, window: timedelta, dry_run: bool = True
+    ) -> dict[str, Any]:
+        """Link standalone readings in ``[start, end)`` to the one session near them (8.2).
+
+        Start candidate: session start in ``[ts - window, ts + 15 min]``; end candidate: session
+        end in ``[ts - 15 min, ts + window]``. A link needs exactly one candidate, no reading of
+        that kind on the session, and no other reading of the call on the same candidate.
+        A session that is both a start and an end candidate counts once, as the nearer one.
+        """
+        lo, hi = to_utc(start), to_utc(end)
+        loose = sorted(
+            (
+                r
+                for r in self.store.readings(self.id)
+                if r.kind is ReadingKind.STANDALONE and lo <= to_utc(r.ts) < hi
+            ),
+            key=lambda r: to_utc(r.ts),
+        )
+        # ponytail: O(readings × sessions); fine for years of one location.
+        done = [r.session for r in self.store.query(location_ids={self.id}) if r.session.end]
+        found: dict[str, list[tuple[str, ReadingKind]]] = {}
+        for r in loose:
+            ts = to_utc(r.ts)
+            found[r.reading_id] = cands = []
+            for s in done:
+                a, b = to_utc(s.start), to_utc(s.end or s.start)
+                kinds = []
+                if ts - window <= a <= ts + MATCH_SLACK:
+                    kinds.append((abs(ts - a), ReadingKind.START))
+                if ts - MATCH_SLACK <= b <= ts + window:
+                    kinds.append((abs(ts - b), ReadingKind.END))
+                # A session shorter than the window holds both: the nearer end wins (tie: both).
+                if len(kinds) == 2 and kinds[0][0] != kinds[1][0]:
+                    kinds = [min(kinds)]
+                cands += [(s.session_id, kind) for _, kind in kinds]
+        claims = [c[0] for c in found.values() if len(c) == 1]
+        history = self._history()
+        linked: list[dict[str, Any]] = []
+        not_linked: list[dict[str, Any]] = []
+        links: Pending = []
+        for r in loose:
+            cands = found[r.reading_id]
+            item: dict[str, Any] = {
+                "reading_id": r.reading_id,
+                "ts": dt_util.as_local(r.ts).isoformat(),
+                "candidates": [{"session_id": sid, "kind": k.value} for sid, k in cands],
+            }
+            reason = None
+            if not cands:
+                reason = "no_candidate"
+            elif len(cands) > 1:
+                reason = "several_candidates"
+            elif claims.count(cands[0]) > 1:
+                reason = "same_candidate"
+            elif self.store.session_reading(*cands[0]) is not None:
+                reason = "has_reading"
+            if reason is None:
+                sid, kind = cands[0]
+                new = dataclasses.replace(r, kind=kind, session_id=sid)
+                try:
+                    item["warnings"] = validate(new, history, self._car_kwh(sid), self.thresholds)
+                except MeterError as err:
+                    reason = err.key
+                else:
+                    history = [new if h.reading_id == r.reading_id else h for h in history]
+                    links.append((new, r))
+                    linked.append(item | {"session_id": sid, "kind": kind.value})
+                    continue
+            not_linked.append(item | {"reason": reason})
+        if not dry_run and links:
+            sessions = {new.session_id for new, _ in links}
+            before = {sid: self.meter_kwh(sid) for sid in sessions if sid}
+            for new, old in links:
+                self.store.meter_readings[self.store.meter_readings.index(old)] = new
+            for sid, value in before.items():
+                self.changed(sid, value, quiet=True)
+        return {
+            "dry_run": dry_run,
+            "linked": linked,
+            "not_linked": not_linked,
+            "counts": {"linked": len(linked), "not_linked": len(not_linked)},
+        }
+
     def accept(self, session_id: str) -> bool:
         """Mark a divergent session as accepted; False (no change) when it is not divergent."""
         if (rec := self.store.session(session_id)) is None:
@@ -372,13 +465,18 @@ class MeterLocation:
         self.runtime.async_notify()
         return True
 
-    def changed(self, session_id: str | None, before: Decimal | None = None) -> CheckResult | None:
-        """Re-check a session after its readings changed; save and update the entities."""
+    def changed(
+        self, session_id: str | None, before: Decimal | None = None, *, quiet: bool = False
+    ) -> CheckResult | None:
+        """Re-check a session after its readings changed; save and update the entities.
+
+        ``quiet``: no divergence push and no Repairs issue (auto-match, plan 02 section 7).
+        """
         result = None
         if session_id:
             if self.meter_kwh(session_id) is not None:
                 self._clear(session_id, {"start", "end"})  # finding 14
-            result = self._evaluate(session_id, before)
+            result = self._evaluate(session_id, before, quiet)
         self.store.schedule_save()
         self._refresh_persistent()
         self.runtime.async_notify()
@@ -392,7 +490,9 @@ class MeterLocation:
             return None
         return cross_check(meter, rec.session.energy_kwh, self.thresholds)
 
-    def _evaluate(self, session_id: str, before: Decimal | None) -> CheckResult | None:
+    def _evaluate(
+        self, session_id: str, before: Decimal | None, quiet: bool = False
+    ) -> CheckResult | None:
         if (rec := self.store.session(session_id)) is None:
             return None  # session in progress: checked at its end
         meter = self.meter_kwh(session_id)
@@ -407,6 +507,8 @@ class MeterLocation:
         if rec.meter_mark in (MeterMark.DIVERGENT, MeterMark.ACCEPTED) and meter == before:
             return result  # same values: no repeat push, "accepted" stays (finding 12)
         rec.meter_mark = MeterMark.DIVERGENT
+        if quiet:
+            return result
         self._send(
             "check",
             session_id,
