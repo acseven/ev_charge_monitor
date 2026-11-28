@@ -69,6 +69,11 @@ Only **Charging power** is required. The other sensors make detection more robus
 | Location tracker | Optional. Used only to find the zone when a session starts; coordinates are never stored. |
 | Usable battery capacity | For the energy-vs-SoC check (kWh). |
 
+When a charging status or a plug state is set, a second step asks for its values. For an enum
+sensor the list shows the sensor's own states; for a binary sensor it shows `on` and `off`. You can
+also type your own values. For another sensor, type the values. A list you leave empty uses the
+default. When you remove the entity, its saved values stay.
+
 ### Advanced detection
 
 | Field | Default |

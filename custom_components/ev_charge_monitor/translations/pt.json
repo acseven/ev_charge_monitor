@@ -22,10 +22,7 @@
             "name": "Nome",
             "power_entity": "Potência de carregamento",
             "status_entity": "Estado de carregamento",
-            "charging_values": "Valores de estado que significam \"a carregar\"",
             "plug_entity": "Estado da ficha",
-            "plug_connected_values": "Valores da ficha que significam \"ligada\"",
-            "plug_disconnected_values": "Valores da ficha que significam \"desligada\"",
             "soc_entity": "Estado de carga (SoC)",
             "tracker_entity": "Localizador",
             "usable_capacity_kwh": "Capacidade útil da bateria"
@@ -52,10 +49,7 @@
             "name": "Nome",
             "power_entity": "Potência de carregamento",
             "status_entity": "Estado de carregamento",
-            "charging_values": "Valores de estado que significam \"a carregar\"",
             "plug_entity": "Estado da ficha",
-            "plug_connected_values": "Valores da ficha que significam \"ligada\"",
-            "plug_disconnected_values": "Valores da ficha que significam \"desligada\"",
             "soc_entity": "Estado de carga (SoC)",
             "tracker_entity": "Localizador",
             "usable_capacity_kwh": "Capacidade útil da bateria"
@@ -71,6 +65,15 @@
                 "min_session_kwh": "Ignorar sessões abaixo de"
               }
             }
+          }
+        },
+        "values": {
+          "title": "Valores de estado e da ficha",
+          "description": "Escolha os estados que significam cada coisa, ou escreva os seus. A lista mostra os estados da própria entidade quando os tem.",
+          "data": {
+            "charging_values": "Valores de estado que significam \"a carregar\"",
+            "plug_connected_values": "Valores da ficha que significam \"ligada\"",
+            "plug_disconnected_values": "Valores da ficha que significam \"desligada\""
           }
         }
       },

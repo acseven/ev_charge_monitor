@@ -6,6 +6,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -87,6 +88,24 @@ def _number(step: float | str, unit: str, minimum: float = 0) -> sel.NumberSelec
 
 
 _VALUES = sel.TextSelector(sel.TextSelectorConfig(multiple=True))
+_LISTS = {  # entity -> its value lists, asked in the "values" step
+    CONF_STATUS_ENTITY: (CONF_CHARGING_VALUES,),
+    CONF_PLUG_ENTITY: (CONF_PLUG_CONNECTED, CONF_PLUG_DISCONNECTED),
+}
+
+
+def _values(options: list[str] | None, current: list[str]) -> sel.Selector:
+    """The entity's own states to pick from, custom values allowed; free text without a list."""
+    if options is None:
+        return _VALUES
+    return sel.SelectSelector(
+        sel.SelectSelectorConfig(
+            options=list(dict.fromkeys([*options, *current])),  # a saved value always shows
+            multiple=True,
+            custom_value=True,
+            mode=sel.SelectSelectorMode.DROPDOWN,
+        )
+    )
 
 
 class EvConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -141,8 +160,7 @@ class _SubentryFlow(ConfigSubentryFlow):
         """Add."""
         errors: dict[str, str] = {}
         if user_input is not None and not (errors := self._validate(user_input)):
-            title = user_input.pop(CONF_NAME)
-            return self.async_create_entry(title=title, data=user_input)
+            return await self._done(user_input)
         schema = self.add_suggested_values_to_schema(
             self._schema(), user_input or self._defaults()
         )
@@ -155,21 +173,74 @@ class _SubentryFlow(ConfigSubentryFlow):
         subentry = self._get_reconfigure_subentry()
         errors: dict[str, str] = {}
         if user_input is not None and not (errors := self._validate(user_input)):
-            title = user_input.pop(CONF_NAME)
-            return self.async_update_and_abort(
-                self._get_entry(),
-                subentry,
-                title=title,
-                data=user_input,
-                reason="reconfigure_successful",  # our strings, not HA's common one
-            )
+            return await self._done(user_input)
         values = user_input or {CONF_NAME: subentry.title, **self._stored(dict(subentry.data))}
         schema = self.add_suggested_values_to_schema(self._schema(), values)
         return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
 
+    async def _done(self, data: dict[str, Any]) -> SubentryFlowResult:
+        """Create the subentry, or update it and abort (reconfigure)."""
+        title = data.pop(CONF_NAME)
+        if self.source != SOURCE_RECONFIGURE:
+            return self.async_create_entry(title=title, data=data)
+        return self.async_update_and_abort(
+            self._get_entry(),
+            self._get_reconfigure_subentry(),
+            title=title,
+            data=data,
+            reason="reconfigure_successful",  # our strings, not HA's common one
+        )
+
 
 class VehicleFlow(_SubentryFlow):
-    """Car entities and detection settings."""
+    """Car entities and detection settings; then the status and plug values (R23).
+
+    A form's selectors are fixed when it is shown, so the value lists come in a second step
+    that knows the chosen entities and can offer their own states.
+    """
+
+    _data: dict[str, Any]
+
+    def _lists(self) -> dict[str, list[str]]:
+        """The value lists now: saved ones on reconfigure, else the defaults."""
+        defaults = self._defaults()
+        saved = self._get_reconfigure_subentry().data if self.source == SOURCE_RECONFIGURE else {}
+        keys = [k for keys in _LISTS.values() for k in keys]
+        return {k: list(saved.get(k, defaults[k])) for k in keys}
+
+    def _options(self, entity_id: str) -> list[str] | None:
+        if entity_id.startswith("binary_sensor."):
+            return ["on", "off"]
+        state = self.hass.states.get(entity_id)
+        options = state.attributes.get("options") if state else None  # an enum sensor
+        return [str(o) for o in options] if isinstance(options, list) and options else None
+
+    async def _done(self, data: dict[str, Any]) -> SubentryFlowResult:
+        self._data = data | self._lists()  # an unset entity keeps its lists as they are
+        if any(data.get(entity) for entity in _LISTS):
+            return await self.async_step_values()
+        return await super()._done(self._data)
+
+    async def async_step_values(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The values of the chosen status and plug entities."""
+        shown = {
+            key: self._options(self._data[entity])
+            for entity, keys in _LISTS.items()
+            if self._data.get(entity)
+            for key in keys
+        }
+        if user_input is not None:
+            data = {k: v for k, v in self._data.items() if k not in shown}  # cleared: default
+            return await super()._done(data | user_input)
+        schema = vol.Schema(
+            {vol.Optional(k): _values(opts, self._data[k]) for k, opts in shown.items()}
+        )
+        return self.async_show_form(
+            step_id="values",
+            data_schema=self.add_suggested_values_to_schema(schema, self._data),
+        )
 
     def _defaults(self) -> dict[str, Any]:
         return {
@@ -192,10 +263,7 @@ class VehicleFlow(_SubentryFlow):
                 vol.Required(CONF_NAME): sel.TextSelector(),
                 vol.Required(CONF_POWER_ENTITY): _entity("sensor", "power"),
                 vol.Optional(CONF_STATUS_ENTITY): _entity(["sensor", "binary_sensor"]),
-                vol.Optional(CONF_CHARGING_VALUES): _VALUES,
                 vol.Optional(CONF_PLUG_ENTITY): _entity(["sensor", "binary_sensor"]),
-                vol.Optional(CONF_PLUG_CONNECTED): _VALUES,
-                vol.Optional(CONF_PLUG_DISCONNECTED): _VALUES,
                 vol.Optional(CONF_SOC_ENTITY): _entity("sensor", "battery"),
                 vol.Optional(CONF_TRACKER_ENTITY): _entity(["device_tracker", "person"]),
                 vol.Optional(CONF_USABLE_CAPACITY): _number(0.1, "kWh", 1),
