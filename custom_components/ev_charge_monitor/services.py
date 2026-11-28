@@ -585,12 +585,14 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
         for rec in new:  # overlap was checked inside the lock: no other import runs
             runtime.store.add_session(rec, save=False)
         moved = [runtime.store.session(sid) for sid in moves]
-        before = [
-            (r.session.location_id, r.price_per_kwh, r.session.cost, set(r.session.flags))
-            for r in moved
-        ]
+        undo = []  # (record, values before, values set here, price_today added here)
         for rec in moved:  # stored at "unknown", in a period with a location: moved now
+            old = rec.session.location_id, rec.price_per_kwh, rec.session.cost
+            had = SessionFlag.PRICE_TODAY in rec.session.flags
             runtime.relocate(rec, moves[rec.session.session_id])
+            new_values = rec.session.location_id, rec.price_per_kwh, rec.session.cost
+            added = not had and SessionFlag.PRICE_TODAY in rec.session.flags
+            undo.append((rec, old, new_values, added))
         for rec in existing:  # stored before the check existed: flagged now
             rec.session.flags.add(SessionFlag.IMPLAUSIBLE)
         # Before the undo: the series of the new locations too.
@@ -606,13 +608,16 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             runtime.store.sessions = [r for r in runtime.store.sessions if id(r) not in added]
             for rec in existing:
                 rec.session.flags.discard(SessionFlag.IMPLAUSIBLE)
-            for rec, (lid, price, cost, flags) in zip(moved, before, strict=True):
-                rec.session.location_id, rec.price_per_kwh, rec.session.cost = lid, price, cost
-                rec.session.flags.clear()
-                rec.session.flags.update(flags)
+            for rec, old, set_here, added_flag in undo:  # only what this call changed
+                if (rec.session.location_id, rec.price_per_kwh, rec.session.cost) != set_here:
+                    continue  # changed during the save: kept, with the price it has
+                rec.session.location_id, rec.price_per_kwh, rec.session.cost = old
+                if added_flag:
+                    rec.session.flags.discard(SessionFlag.PRICE_TODAY)
             # A write during the save (a live session ended) saw the change: rebuild without it.
             backfill.async_clear(hass, sorted(touched))
             backfill.async_write(runtime)
+            runtime.async_notify()  # the month totals counted the moves
             raise
         # A flagged stored session leaves its hours: clear them first, or a write keeps them.
         series = {sid for rec in existing for sid in backfill.session_series(runtime.entry, rec)}

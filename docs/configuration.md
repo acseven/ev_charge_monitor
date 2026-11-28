@@ -128,10 +128,12 @@ Without a location tracker, an imported session is at `unknown`: it has no tarif
 location series. Two actions can move it to a location:
 
 - **A location per period.** An item of `periods` in `import_sessions` can have `location` (a
-  location device, name or id, `other` or `unknown`) instead of `tracker_entity`, not both. Every
+  location device, name or id, a zone entity such as `zone.home`, `other` or `unknown`) instead
+  of `tracker_entity`, not both. Every
   session of that period is at that location, and it gets that location's tariff and plausible
   power limit. Each item of the `periods` response gives its `location` (`null` with a tracker).
-  A re-import also moves the stored imported sessions in that period that are at `unknown`: a
+  A re-import also moves the stored imported sessions at `unknown` whose start is in that
+  period: a
   dry run lists them under `relocated` (`session_id`, `start`, `from`, `to`) and
   `totals.relocated` counts them; a real import moves them.
 - **Meter readings.** When no session at the meter location fits a reading,

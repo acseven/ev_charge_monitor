@@ -133,6 +133,46 @@ async def test_reimport_move_undone_when_save_fails(
     assert (await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)) == series
 
 
+async def test_reimport_moves_by_stored_start(hass: HomeAssistant, zone, freezer) -> None:
+    """A stored session that starts before the located period stays; one inside it moves."""
+    _history(hass, freezer)
+    entry, vehicle = await _setup(hass, freezer)
+    store = entry.runtime_data.store
+    await _dry_run(hass, entry, vehicle, periods=_at(), dry_run=False)
+    office, away = sorted(store.sessions, key=lambda r: r.session.start)
+    office.session.start = DAY1 - 20 * M  # still overlaps the replayed office session
+    dry = await _dry_run(hass, entry, vehicle, periods=_at(LOCATION_ID, **{"from": DAY1}))
+    assert [r["session_id"] for r in dry["relocated"]] == [away.session.session_id]
+
+
+async def test_reimport_undo_keeps_changes_made_during_save(
+    hass: HomeAssistant, zone, freezer
+) -> None:
+    """The undo takes back only this import: a change made during the save stays."""
+    _history(hass, freezer)
+    entry, vehicle = await _setup(hass, freezer)
+    store = entry.runtime_data.store
+    await _dry_run(hass, entry, vehicle, periods=_at(), dry_run=False)
+    office, away = sorted(store.sessions, key=lambda r: r.session.start)
+    office.session.flags.add(SessionFlag.PRICE_TODAY)  # had it before: the undo keeps it
+
+    async def fail() -> None:
+        away.session.location_id = "other"  # edited meanwhile
+        office.session.flags.add(SessionFlag.CONFIRMED)
+        raise OSError("disk full")
+
+    real_save, store.async_save = store.async_save, fail
+    with pytest.raises(OSError, match="disk full"):
+        await _dry_run(hass, entry, vehicle, periods=_at(LOCATION_ID), dry_run=False)
+    store.async_save = real_save
+    assert office.session.location_id == "unknown"
+    assert office.session.cost is None
+    assert {SessionFlag.CONFIRMED, SessionFlag.PRICE_TODAY} <= office.session.flags
+    assert away.session.location_id == "other"
+    assert away.session.cost is not None  # set by this import, kept with the edit
+    assert SessionFlag.PRICE_TODAY in away.session.flags
+
+
 def _unknown(store, start, hours: float, kwh: float, *flags: str, live: bool = False) -> str:
     sid = _session(store, start, hours, kwh, *flags, live=live)
     store.session(sid).session.location_id = "unknown"
@@ -151,21 +191,30 @@ async def test_match_moves_unknown_session(hass: HomeAssistant, zone) -> None:
     r2 = _reading(store, "1010.0", b + 2 * H + 5 * M)
     r3 = _reading(store, "1010.0", b + D + 5 * M)
     r4 = _reading(store, "1020.0", b + 2 * D + 5 * M)
+    far = _unknown(store, b + 3 * D, 2, 10)  # the meter gives 20 kWh: divergent
+    r5 = _reading(store, "1030.0", b + 3 * D + 5 * M)
+    r6 = _reading(store, "1050.0", b + 3 * D + 2 * H + 5 * M)
     base = {"config_entry_id": entry.entry_id, "location": _device(hass, entry)}
-    period = {"start": b - D, "end": b + 3 * D}
+    period = {"start": b - D, "end": b + 4 * D}
 
     dry = await _call(hass, "match_meter_readings", **base, **period)
     links = {i["reading_id"]: i["session_id"] for i in dry["linked"]}
-    assert links == {r1: sid, r2: sid}
+    assert links == {r1: sid, r2: sid, r5: far, r6: far}
+    items = {i["reading_id"]: i for i in dry["linked"]}
+    assert items[r2]["check"]["status"] == "ok"  # car energy of the session that moves
+    assert items[r6]["check"]["status"] == "pct_above"
+    assert items[r6]["warnings"] == ["inconsistent_with_car"]
     assert all(i["relocate"] == {"from": "unknown", "to": LOCATION_ID} for i in dry["linked"])
     assert {i["reading_id"]: i["reason"] for i in dry["not_linked"]} == {
         r3: "no_candidate",
         r4: "no_candidate",
     }
-    assert dry["counts"] == {"linked": 2, "not_linked": 2, "relocated": 1}
+    assert dry["counts"] == {"linked": 4, "not_linked": 2, "relocated": 2}
     assert store.session(sid).session.location_id == "unknown"
 
-    await _call(hass, "match_meter_readings", **base, **period, dry_run=False)
+    real = await _call(hass, "match_meter_readings", **base, **period, dry_run=False)
+    assert real["linked"] == dry["linked"]
+    assert store.session(far).meter_mark == "divergent"
     rec = store.session(sid)
     assert rec.session.location_id == LOCATION_ID
     assert rec.price_per_kwh is not None
@@ -173,7 +222,7 @@ async def test_match_moves_unknown_session(hass: HomeAssistant, zone) -> None:
     assert rec.meter_mark == "verified"
     assert store.session(manual).session.location_id == "unknown"
     assert store.session(live).session.location_id == "unknown"
-    assert sum(r[1] for r in await _rows(hass, LOCATION_STAT)) == pytest.approx(10, abs=0.05)
+    assert sum(r[1] for r in await _rows(hass, LOCATION_STAT)) == pytest.approx(20, abs=0.05)
     assert store.reading(r1).kind is ReadingKind.START
 
 

@@ -458,7 +458,11 @@ class MeterLocation:
         for r in loose:
             ts = to_utc(r.ts)
             found[r.reading_id] = near(ts, done) or near(ts, unknown)
-        moving = {s.session_id for s in unknown}
+        moving = {s.session_id: s for s in unknown}
+
+        def car_kwh(sid: str) -> Decimal | None:  # a moving session is not here yet
+            return moving[sid].energy_kwh if sid in moving else self._car_kwh(sid)
+
         claims = [c[0] for c in found.values() if len(c) == 1]
         history = self._history()
         linked: list[dict[str, Any]] = []
@@ -484,7 +488,7 @@ class MeterLocation:
                 sid, kind = cands[0]
                 new = dataclasses.replace(r, kind=kind, session_id=sid)
                 try:
-                    item["warnings"] = validate(new, history, self._car_kwh(sid), self.thresholds)
+                    item["warnings"] = validate(new, history, car_kwh(sid), self.thresholds)
                 except MeterError as err:
                     reason = err.key
                 else:
@@ -500,7 +504,7 @@ class MeterLocation:
             sid = item["session_id"]
             pair = {h.kind: h for h in by_ts if h.session_id == sid}  # latest of each kind
             first, last = pair.get(ReadingKind.START), pair.get(ReadingKind.END)
-            car = self._car_kwh(sid)
+            car = car_kwh(sid)
             item["check"] = (
                 None
                 if first is None or last is None or car is None

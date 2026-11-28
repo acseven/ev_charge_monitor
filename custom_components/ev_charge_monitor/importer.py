@@ -352,14 +352,22 @@ def import_response(
     ``limits``: max average kW at a configured location, and at ``other`` / ``unknown``. A new
     session above it gets ``implausible``; so does a stored imported duplicate that is not yet
     flagged or confirmed (returned as the third list, flagged by the caller on a real run).
-    A stored imported duplicate at ``unknown`` in a period with a location moves there (not a
-    manual one); the check above then uses the limit of that location.
+    A stored imported duplicate at ``unknown`` whose start is in a period with a location moves
+    there (not a manual one); the check above then uses the limit of that location.
     """
     start, end = window
     items, new, existing, flagged, relocated = [], [], [], [], []
     moves: dict[str, str] = {}
     configured = runtime.subentries(SUBENTRY_LOCATION)
     skip = {SessionFlag.MANUAL, SessionFlag.IMPLAUSIBLE, SessionFlag.CONFIRMED}  # never checked
+
+    def period_location(ts: datetime) -> str | None:
+        """The given location of the period that holds ``ts`` (None: tracker or none)."""
+        t = to_utc(ts)
+        for p in result.periods:
+            if datetime.fromisoformat(p["from"]) <= t < datetime.fromisoformat(p["to"]):
+                return p["location"]
+        return None
 
     def limit(s: Session) -> Decimal:
         return limits[0] if moves.get(s.session_id, s.location_id) in configured else limits[1]
@@ -395,21 +403,22 @@ def import_response(
             new.append(rec)
         else:
             d = dup.session
+            target = period_location(d.start)  # its own start, not the new session's
             if (
-                given
-                and given != LOCATION_UNKNOWN
+                target
+                and target != LOCATION_UNKNOWN
                 and SessionFlag.IMPORTED in d.flags
                 and SessionFlag.MANUAL not in d.flags
                 and d.location_id == LOCATION_UNKNOWN
                 and d.session_id not in moves
             ):
-                moves[d.session_id] = given
+                moves[d.session_id] = target
                 relocated.append(
                     {
                         "session_id": d.session_id,
                         "start": d.start.isoformat(),
                         "from": d.location_id,
-                        "to": given,
+                        "to": target,
                     }
                 )
             if (
