@@ -41,6 +41,7 @@
     "add_session": { "service": "mdi:ev-station" },
     "import_sessions": { "service": "mdi:database-import" },
     "match_meter_readings": { "service": "mdi:link-variant" },
-    "delete_session": { "service": "mdi:delete-clock" }
+    "delete_session": { "service": "mdi:delete-clock" },
+    "accept_session": { "service": "mdi:check-decagram" }
   }
 }

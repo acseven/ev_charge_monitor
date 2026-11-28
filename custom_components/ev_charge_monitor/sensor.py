@@ -28,7 +28,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_POWER_ENTITY, CONF_STATUS_ENTITY, LOCATION_UNKNOWN, SUBENTRY_LOCATION
 from .engine.meter import month_summary
-from .engine.models import Session, hours_between, to_utc
+from .engine.models import Session, counts, hours_between, to_utc
 from .entity import EvLocationEntity, EvVehicleEntity
 from .meter import MeterLocation
 from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime, month_start
@@ -201,7 +201,7 @@ def _month_sessions(runtime: EvRuntime, location_id: str) -> list[Session]:
     since = to_utc(month_start(dt_util.utcnow()))
     stored = runtime.store.query(location_ids={location_id}, start=since)
     live = [s for s in runtime.live_at(location_id) if to_utc(s.start) >= since]
-    return [r.session for r in stored] + live
+    return [r.session for r in stored if counts(r.session)] + live
 
 
 def _meter_month(key: str) -> Callable[[EvRuntime, str, MeterLocation | None], Any]:

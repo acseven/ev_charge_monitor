@@ -90,6 +90,27 @@ class SessionFlag(StrEnum):
     IMPORTED = "imported"  # replayed from the recorder history (plan 02)
     MANUAL = "manual"  # added by hand with add_session (plan 02, section 9)
     PRICE_TODAY = "price_today"  # past session priced with today's tariff price (plan 02, Q7.8)
+    IMPLAUSIBLE = "implausible"  # imported, average power above the import limit: not counted
+    CONFIRMED = "confirmed"  # implausible, then accepted by the user: never flagged again
+
+
+def avg_kw(session: Session) -> Decimal | None:
+    """Average power over ``[start, end)``; None with no duration."""
+    hours = Decimal(elapsed(session.start, session.end or session.start).total_seconds()) / 3600
+    return session.energy_kwh / hours if hours > 0 else None
+
+
+def implausible(session: Session, max_kw: Decimal) -> bool:
+    """Energy that the duration cannot hold: average above ``max_kw``, or no duration."""
+    if session.energy_kwh <= 0:
+        return False
+    kw = avg_kw(session)
+    return kw is None or kw > max_kw
+
+
+def counts(session: Session) -> bool:
+    """Whether a session counts in totals and statistics (an implausible one does not)."""
+    return SessionFlag.IMPLAUSIBLE not in session.flags
 
 
 def session_source(session: Session) -> str:

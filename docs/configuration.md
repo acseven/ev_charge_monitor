@@ -91,12 +91,31 @@ no charging for** to 6 min. One stale or short value then does not start a sessi
 | `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
 | `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
+| `accept_session` | Accepts one implausible imported session (see below): it counts again, and a later import never marks it again. |
 | `add_meter_reading` | Stores a reading of a location's own meter. |
 | `edit_meter_reading` | Changes a stored reading. |
 | `delete_meter_reading` | Removes a stored reading. |
 | `set_session_meter` | Sets the start and end readings of a session, or accepts a divergence. |
 | `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. Each row has a `source`: `live`, `imported` or `manual`. |
 | `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. |
+
+### Implausible imported sessions
+
+An imported session is **implausible** when its average power (kWh divided by the time from
+start to end) is above the import limit, or when it has energy and no duration. The limit is a
+field of `import_sessions`: `max_kw` (default 22 kW) at a configured location, and `max_kw_other`
+(default 250 kW, for fast DC charging) at other or unknown places.
+
+- The response marks it with the `implausible` flag and its `avg_kw`, counts it in
+  `totals.implausible`, and lists it under `implausible`. The summary notification gives the
+  count.
+- It is stored, but it does not count in the energy statistics, the location month sensors or the
+  `get_sessions` totals. `get_sessions` still lists it, with the flag.
+- An import also checks the imported sessions that are already stored in its range (shown with
+  `"existing": true`). A dry run only lists them; a real import marks them.
+- Manual and live sessions are never checked.
+- To keep it, run `accept_session`. To correct it, delete it with `delete_session` and add it
+  again with `add_session`.
 
 All actions are in the `ev_charge_monitor` domain. The fields are described in
 **Developer tools > Actions**.

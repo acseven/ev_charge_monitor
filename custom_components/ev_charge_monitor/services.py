@@ -23,7 +23,7 @@ from .backfill import session_hours
 from .const import DOMAIN, LOCATION_OTHER, LOCATION_UNKNOWN, SUBENTRY_LOCATION
 from .engine.costs import to_cents
 from .engine.meter import MeterError, ReadingKind, month_summary, to_markdown, to_tsv
-from .engine.models import EnergySource, Session, SessionFlag, session_source, to_utc
+from .engine.models import EnergySource, Session, SessionFlag, counts, session_source, to_utc
 from .importer import (
     FIELD_DOMAINS,
     MAX_DAYS,
@@ -154,12 +154,13 @@ async def _get_sessions(call: ServiceCall) -> ServiceResponse:
         records = records[-limit:]
     currency = hass.config.currency
     sessions = [session_row(runtime, r, currency) for r in records]
-    cost = sum((r.session.cost.total for r in records if r.session.cost), Decimal(0))
+    counted = [r for r in records if counts(r.session)]  # rows list all; totals skip implausible
+    cost = sum((r.session.cost.total for r in counted if r.session.cost), Decimal(0))
     return {
         "sessions": sessions,
         "totals": {
-            "sessions": len(records),
-            "energy_kwh": float(round(sum((r.session.energy_kwh for r in records), Decimal(0)), 3)),
+            "sessions": len(counted),
+            "energy_kwh": float(round(sum((r.session.energy_kwh for r in counted), Decimal(0)), 3)),
             "cost": _money(cost),
             "currency": currency,
         },
@@ -474,6 +475,8 @@ async def _add_session(call: ServiceCall) -> ServiceResponse:
 # ------------------------------------------------------------------------- recorder import
 ATTR_PERIODS = "periods"
 ATTR_DRY_RUN = "dry_run"
+ATTR_MAX_KW = "max_kw"
+ATTR_MAX_KW_OTHER = "max_kw_other"
 _WORDS = vol.All(cv.ensure_list, [cv.string])
 _MINUTES = vol.All(vol.Coerce(float), vol.Range(min=0, max=240))
 PERIOD_SCHEMA = vol.Schema(  # only these roles: no other entity can be mapped
@@ -500,6 +503,8 @@ IMPORT_SCHEMA = vol.Schema(
         vol.Required(ATTR_END): cv.date,
         vol.Required(ATTR_PERIODS): vol.All(cv.ensure_list, vol.Length(min=1), [PERIOD_SCHEMA]),
         vol.Optional(ATTR_DRY_RUN, default=True): cv.boolean,
+        vol.Optional(ATTR_MAX_KW, default=22): vol.All(_KWH, vol.Range(min=1, max=400)),
+        vol.Optional(ATTR_MAX_KW_OTHER, default=250): vol.All(_KWH, vol.Range(min=1, max=1000)),
     }
 )
 
@@ -560,7 +565,7 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
         result = await hass.async_add_executor_job(replay, specs, history, end, zones)
         currency = hass.config.currency
         dry_run = call.data[ATTR_DRY_RUN]
-        response, new = import_response(
+        response, new, existing = import_response(
             hass,
             runtime,
             vehicle,
@@ -568,17 +573,25 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             (start, end),
             lambda r: session_row(runtime, r, currency),
             dry_run=dry_run,
+            limits=(call.data[ATTR_MAX_KW], call.data[ATTR_MAX_KW_OTHER]),
         )
         if dry_run:
             return response
         for rec in new:  # overlap was checked inside the lock: no other import runs
             runtime.store.add_session(rec, save=False)
+        for rec in existing:  # stored before the check existed: flagged now
+            rec.session.flags.add(SessionFlag.IMPLAUSIBLE)
         try:
             await runtime.store.async_save()
         except BaseException:
             added = {id(r) for r in new}  # not saved: take them out again
             runtime.store.sessions = [r for r in runtime.store.sessions if id(r) not in added]
+            for rec in existing:
+                rec.session.flags.discard(SessionFlag.IMPLAUSIBLE)
             raise
+        # A flagged stored session leaves its hours: clear them first, or a write keeps them.
+        series = {sid for rec in existing for sid in backfill.session_series(runtime.entry, rec)}
+        backfill.async_clear(hass, sorted(series))
         backfill.async_write(runtime)  # rebuilt from the Store: a second import gives the same rows
     runtime.async_notify()  # location month totals count imported sessions
     # Targets of the new sessions' locations; with nothing new, of the duplicates' locations.
@@ -673,6 +686,33 @@ async def _delete_session(call: ServiceCall) -> ServiceResponse:
     return response
 
 
+ACCEPT_SESSION_SCHEMA = vol.Schema(_ENTRY | {vol.Required(ATTR_SESSION_ID): cv.string})
+
+
+async def _accept_session(call: ServiceCall) -> ServiceResponse:
+    """Accept an implausible imported session: it counts again and is never flagged again."""
+    runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
+    store = runtime.store
+    if (rec := store.session(sid)) is None:
+        raise _error("session_not_found")
+    flags = rec.session.flags
+    if SessionFlag.IMPLAUSIBLE not in flags:
+        raise _error("session_not_implausible")
+    if runtime.import_lock.locked():
+        raise _error("import_in_progress")
+    flags.discard(SessionFlag.IMPLAUSIBLE)
+    flags.add(SessionFlag.CONFIRMED)
+    try:
+        await store.async_save()
+    except BaseException:  # not saved (cancel included): as it was
+        flags.discard(SessionFlag.CONFIRMED)
+        flags.add(SessionFlag.IMPLAUSIBLE)
+        raise
+    backfill.async_write(runtime)  # its hours come back; later sums grow
+    runtime.async_notify()
+    return {"session": session_row(runtime, rec, call.hass.config.currency)}
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
     hass.services.async_register(
@@ -692,6 +732,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         ("add_session", _add_session, ADD_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
         ("import_sessions", _import_sessions, IMPORT_SCHEMA, SupportsResponse.OPTIONAL),
         ("delete_session", _delete_session, DELETE_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
+        ("accept_session", _accept_session, ACCEPT_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
     ):
         hass.services.async_register(
             DOMAIN, name, handler, schema=schema, supports_response=response
