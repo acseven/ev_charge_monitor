@@ -349,6 +349,7 @@ def import_response(
     start, end = window
     items, new, existing, flagged = [], [], [], []
     configured = runtime.subentries(SUBENTRY_LOCATION)
+    skip = {SessionFlag.MANUAL, SessionFlag.IMPLAUSIBLE, SessionFlag.CONFIRMED}  # never checked
 
     def limit(s: Session) -> Decimal:
         return limits[0] if s.location_id in configured else limits[1]
@@ -373,10 +374,26 @@ def import_response(
         s.cost = vehicle.cost(s, price)
         if s.cost is not None:
             s.flags.add(SessionFlag.PRICE_TODAY)
-        if implausible(s, limit(s)):
-            s.flags.add(SessionFlag.IMPLAUSIBLE)
         rec = StoredSession(vehicle.id, s, price, hours=hours)
         dup = runtime.store.overlapping(vehicle.id, s.start, s.end or s.start)
+        if dup is None:
+            if implausible(s, limit(s)):
+                s.flags.add(SessionFlag.IMPLAUSIBLE)
+                flagged.append(listed(s, existing=False))
+            new.append(rec)
+        else:
+            d = dup.session
+            if (
+                SessionFlag.IMPORTED in d.flags
+                and not skip & d.flags
+                and dup not in existing
+                and implausible(d, limit(d))
+            ):
+                existing.append(dup)
+                flagged.append(listed(d, existing=True))
+            # The row shows the flag only when the stored session has it or gets it now.
+            if SessionFlag.IMPLAUSIBLE in d.flags or dup in existing:
+                s.flags.add(SessionFlag.IMPLAUSIBLE)
         kw = avg_kw(s)
         items.append(
             row(rec)
@@ -386,20 +403,6 @@ def import_response(
                 "max_kw": float(limit(s)),
             }
         )
-        if dup is None:
-            new.append(rec)
-            if SessionFlag.IMPLAUSIBLE in s.flags:
-                flagged.append(listed(s, existing=False))
-            continue
-        d = dup.session
-        if (
-            SessionFlag.IMPORTED in d.flags
-            and not {SessionFlag.MANUAL, SessionFlag.IMPLAUSIBLE, SessionFlag.CONFIRMED} & d.flags
-            and dup not in existing
-            and implausible(d, limit(d))
-        ):
-            existing.append(dup)
-            flagged.append(listed(d, existing=True))
     fresh = [i for i in items if i["duplicate_of"] is None]
     sessions = result.sessions
     response = {
@@ -414,7 +417,11 @@ def import_response(
             "duplicates": len(items) - len(fresh),
             "energy_kwh": round(sum(i["energy_kwh"] for i in items), 3),
             "new_energy_kwh": round(sum(i["energy_kwh"] for i in fresh), 3),
-            "implausible": len(flagged),
+            "counted_energy_kwh": round(
+                sum(i["energy_kwh"] for i in fresh if SessionFlag.IMPLAUSIBLE not in i["flags"]), 3
+            ),
+            "implausible_new": sum(not f["existing"] for f in flagged),
+            "implausible_existing": sum(f["existing"] for f in flagged),
             "with_gaps": sum(SessionFlag.GAPS in s.flags for s in sessions),
             "gaps_min": round(sum(float(s.gaps_min) for s in sessions), 1),
             "skipped_rows": sum(sum(p["skipped_rows"].values()) for p in result.periods),
@@ -428,13 +435,13 @@ def import_response(
 _TEXT = {
     "en": (
         "Sessions imported",
-        "{new} session(s) imported, {kwh} kWh. {skipped} skipped (already stored).",
-        " {implausible} implausible (not counted).",
+        "{new} session(s) imported, {kwh} kWh counted. {skipped} skipped (already stored).",
+        " Implausible (not counted): {new} new, {existing} already stored.",
     ),
     "pt": (
         "Sessões importadas",
-        "{new} sessão(ões) importada(s), {kwh} kWh. {skipped} ignorada(s) (já guardadas).",
-        " {implausible} implausível(eis) (não contada(s)).",
+        "{new} sessão(ões) importada(s), {kwh} kWh contados. {skipped} ignorada(s) (já guardadas).",
+        " Implausíveis (não contadas): {new} nova(s), {existing} já guardada(s).",
     ),
 }
 
@@ -450,10 +457,12 @@ def notify_import(
     lang = "pt" if (hass.config.language or "").startswith("pt") else "en"
     title, message, extra = _TEXT[lang]
     message = message.format(
-        new=totals["new"], kwh=totals["new_energy_kwh"], skipped=totals["duplicates"]
+        new=totals["new"], kwh=totals["counted_energy_kwh"], skipped=totals["duplicates"]
     )
-    if totals["implausible"]:
-        message += extra.format(implausible=totals["implausible"])
+    if totals["implausible_new"] or totals["implausible_existing"]:
+        message += extra.format(
+            new=totals["implausible_new"], existing=totals["implausible_existing"]
+        )
     targets = {
         m.notify_target: m
         for lid, m in runtime.meters.items()

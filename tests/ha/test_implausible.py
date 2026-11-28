@@ -8,6 +8,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
+from custom_components.ev_charge_monitor import backfill
 from custom_components.ev_charge_monitor.const import DOMAIN
 from custom_components.ev_charge_monitor.engine.models import SessionFlag
 
@@ -47,7 +48,9 @@ async def test_dry_run_lists_and_stores_nothing(hass: HomeAssistant, zone, freez
     assert IMPLAUSIBLE not in away["flags"]
     assert office["avg_kw"] == pytest.approx(7, abs=0.2)
     assert (office["max_kw"], away["max_kw"]) == (5, 250)
-    assert result["totals"]["implausible"] == 1
+    totals = result["totals"]
+    assert (totals["implausible_new"], totals["implausible_existing"]) == (1, 0)
+    assert totals["counted_energy_kwh"] == pytest.approx(3.5, abs=0.05)
     (listed,) = result["implausible"]
     assert listed["session_id"] == office["session_id"]
     assert listed["existing"] is False
@@ -70,7 +73,8 @@ async def test_real_import_then_accept(hass: HomeAssistant, zone, freezer) -> No
     assert totals["sessions"] == 1
     assert totals["energy_kwh"] == pytest.approx(3.5, abs=0.05)
     (note,) = _imported_notes(hass)
-    assert "1 implausible" in note["message"]
+    assert "3.5 kWh counted" in note["message"]
+    assert "Implausible (not counted): 1 new, 0 already stored." in note["message"]
 
     sid = office.session.session_id
     row = (await _call(hass, "accept_session", config_entry_id=entry.entry_id, session_id=sid))[
@@ -85,6 +89,7 @@ async def test_real_import_then_accept(hass: HomeAssistant, zone, freezer) -> No
     again = await _dry_run(hass, entry, vehicle, dry_run=False, max_kw=5)
     assert again["totals"]["duplicates"] == 2
     assert again["implausible"] == []  # confirmed: never flagged again
+    assert not any(IMPLAUSIBLE in i["flags"] for i in again["sessions"])  # rows too
     assert office.session.flags & {IMPLAUSIBLE, CONFIRMED} == {CONFIRMED}
 
 
@@ -102,7 +107,10 @@ async def test_stored_duplicates_are_checked(hass: HomeAssistant, zone, freezer)
     dry = await _dry_run(hass, entry, vehicle, max_kw=5, max_kw_other=5)
     (listed,) = dry["implausible"]
     assert (listed["session_id"], listed["existing"]) == (office.session.session_id, True)
-    assert dry["totals"]["implausible"] == 1
+    assert (dry["totals"]["implausible_new"], dry["totals"]["implausible_existing"]) == (0, 1)
+    rows = {i["duplicate_of"]: i["flags"] for i in dry["sessions"]}
+    assert IMPLAUSIBLE in rows[office.session.session_id]  # gets it in this import
+    assert IMPLAUSIBLE not in rows[away.session.session_id]  # manual: stays unflagged
     assert IMPLAUSIBLE not in office.session.flags
 
     await _dry_run(hass, entry, vehicle, dry_run=False, max_kw=5, max_kw_other=5)
@@ -115,20 +123,28 @@ async def test_stored_duplicates_are_checked(hass: HomeAssistant, zone, freezer)
     assert third["implausible"] == []  # already flagged: not listed again
 
 
-async def test_stored_flags_undone_when_save_fails(hass: HomeAssistant, zone, freezer) -> None:
+@pytest.mark.parametrize("error", [OSError("disk full"), asyncio.CancelledError()])
+async def test_stored_flags_undone_when_save_fails(
+    hass: HomeAssistant, zone, freezer, error
+) -> None:
+    """A write during the save sees the flag; the undo rebuilds the series without it."""
     _history(hass, freezer)
     entry, vehicle = await _setup(hass, freezer)
-    store = entry.runtime_data.store
+    runtime = entry.runtime_data
+    store = runtime.store
     await _dry_run(hass, entry, vehicle, dry_run=False)
+    series = await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)
 
     async def fail() -> None:
-        raise OSError("disk full")
+        backfill.async_write(runtime)  # stands for a live session that ends meanwhile
+        raise error
 
     real_save, store.async_save = store.async_save, fail
-    with pytest.raises(OSError, match="disk full"):
+    with pytest.raises(type(error)):
         await _dry_run(hass, entry, vehicle, dry_run=False, max_kw=5)
     store.async_save = real_save  # the unload at teardown saves
     assert not any(IMPLAUSIBLE in r.session.flags for r in store.sessions)
+    assert (await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)) == series
 
 
 async def test_accept_refusals(hass: HomeAssistant, zone, freezer) -> None:
@@ -157,8 +173,10 @@ async def test_accept_save_fails(hass: HomeAssistant, zone, freezer, error) -> N
     office = _office(store)
 
     async def fail() -> None:
+        backfill.async_write(entry.runtime_data)  # a live session ends meanwhile: sees it accepted
         raise error
 
+    series = await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)
     real_save, store.async_save = store.async_save, fail
     with pytest.raises(type(error)):
         await _call(
@@ -169,4 +187,25 @@ async def test_accept_save_fails(hass: HomeAssistant, zone, freezer, error) -> N
         )
     store.async_save = real_save
     assert office.session.flags & {IMPLAUSIBLE, CONFIRMED} == {IMPLAUSIBLE}
-    assert await _rows(hass, LOCATION_STAT) == []
+    assert (await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)) == series
+    assert series[1] == []
+
+
+async def test_new_sessions_undone_when_save_fails(hass: HomeAssistant, zone, freezer) -> None:
+    """A write during the save put the new sessions' hours in: the undo clears them again."""
+    _history(hass, freezer)
+    entry, vehicle = await _setup(hass, freezer)
+    runtime = entry.runtime_data
+    store = runtime.store
+
+    async def fail() -> None:
+        backfill.async_write(runtime)
+        assert await _rows(hass, VEHICLE_STAT)  # the counted away session is in
+        raise asyncio.CancelledError
+
+    real_save, store.async_save = store.async_save, fail
+    with pytest.raises(asyncio.CancelledError):
+        await _dry_run(hass, entry, vehicle, dry_run=False, max_kw=5)
+    store.async_save = real_save
+    assert store.sessions == []
+    assert await _rows(hass, VEHICLE_STAT) == []

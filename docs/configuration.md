@@ -106,11 +106,16 @@ start to end) is above the import limit, or when it has energy and no duration. 
 field of `import_sessions`: `max_kw` (default 22 kW) at a configured location, and `max_kw_other`
 (default 250 kW, for fast DC charging) at other or unknown places.
 
-- The response marks it with the `implausible` flag and its `avg_kw`, counts it in
-  `totals.implausible`, and lists it under `implausible`. The summary notification gives the
-  count.
+- The response marks it with the `implausible` flag and its `avg_kw`, and lists it under
+  `implausible`. `totals.implausible_new` and `totals.implausible_existing` count the new and the
+  stored ones; `totals.counted_energy_kwh` is the kWh of the new sessions that count. The summary
+  notification gives the counted kWh and both counts. A duplicate row has the flag only when the
+  stored session has it or gets it in this import.
 - It is stored, but it does not count in the energy statistics, the location month sensors or the
-  `get_sessions` totals. `get_sessions` still lists it, with the flag.
+  `get_sessions` totals. `get_sessions` still lists it, with the flag, so `totals.sessions` can be
+  less than the number of rows.
+- The meter month sensors (car kWh and cost) and `export_meter_readings` still count it: the meter
+  readings are real values, and these sensors use the same path as the export.
 - An import also checks the imported sessions that are already stored in its range (shown with
   `"existing": true`). A dry run only lists them; a real import marks them.
 - Manual and live sessions are never checked.

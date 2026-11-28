@@ -588,6 +588,12 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             runtime.store.sessions = [r for r in runtime.store.sessions if id(r) not in added]
             for rec in existing:
                 rec.session.flags.discard(SessionFlag.IMPLAUSIBLE)
+            # A write during the save (a live session ended) saw the change: rebuild without it.
+            touched = {
+                sid for rec in new + existing for sid in backfill.session_series(runtime.entry, rec)
+            }
+            backfill.async_clear(hass, sorted(touched))
+            backfill.async_write(runtime)
             raise
         # A flagged stored session leaves its hours: clear them first, or a write keeps them.
         series = {sid for rec in existing for sid in backfill.session_series(runtime.entry, rec)}
@@ -707,6 +713,9 @@ async def _accept_session(call: ServiceCall) -> ServiceResponse:
     except BaseException:  # not saved (cancel included): as it was
         flags.discard(SessionFlag.CONFIRMED)
         flags.add(SessionFlag.IMPLAUSIBLE)
+        # A write during the save saw it accepted: rebuild its series without it.
+        backfill.async_clear(call.hass, backfill.session_series(runtime.entry, rec))
+        backfill.async_write(runtime)
         raise
     backfill.async_write(runtime)  # its hours come back; later sums grow
     runtime.async_notify()
