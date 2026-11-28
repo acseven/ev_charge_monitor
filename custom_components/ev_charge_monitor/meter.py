@@ -584,7 +584,7 @@ class MeterLocation:
         )
 
     def recheck(self) -> None:
-        """At setup: the marks follow the current thresholds, quietly (no push, no new issue).
+        """At setup: the marks follow the current thresholds, quietly (no push; "accepted" stays).
 
         ponytail: one pass over the location's sessions at each setup; store a fingerprint of
         the thresholds and skip the pass when it is the same, if this gets slow.
@@ -592,14 +592,11 @@ class MeterLocation:
         changed = False
         for rec in self.store.query(location_ids={self.id}):
             sid = rec.session.session_id
-            if not rec.session.energy_kwh or (result := self.check(sid)) is None:
-                continue  # no car energy, or a reading missing: the mark stays
-            if result.ok:
-                mark = MeterMark.VERIFIED
-            elif rec.meter_mark in (MeterMark.DIVERGENT, MeterMark.ACCEPTED):
-                continue  # still divergent: "accepted" stays
-            else:
-                mark = MeterMark.DIVERGENT
+            if rec.meter_mark is MeterMark.ACCEPTED or not rec.session.energy_kwh:
+                continue  # accepted by the user, or no car energy: the mark stays
+            if (result := self.check(sid)) is None:
+                continue  # a reading missing: the mark stays
+            mark = MeterMark.VERIFIED if result.ok else MeterMark.DIVERGENT
             if mark is rec.meter_mark:
                 continue
             rec.meter_mark, changed = mark, True

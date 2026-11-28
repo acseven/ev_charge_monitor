@@ -133,6 +133,10 @@ class _SubentryFlow(ConfigSubentryFlow):
     def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
         return {}
 
+    def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Reconfigure pre-fill from the stored data (a hook for keys added later)."""
+        return data
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Add."""
         errors: dict[str, str] = {}
@@ -159,7 +163,7 @@ class _SubentryFlow(ConfigSubentryFlow):
                 data=user_input,
                 reason="reconfigure_successful",  # our strings, not HA's common one
             )
-        values = user_input or {CONF_NAME: subentry.title, **subentry.data}
+        values = user_input or {CONF_NAME: subentry.title, **self._stored(dict(subentry.data))}
         schema = self.add_suggested_values_to_schema(self._schema(), values)
         return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
 
@@ -225,6 +229,11 @@ class LocationFlow(_SubentryFlow):
                 CONF_REPAIRS: False,
             },
         }
+
+    def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
+        # Locations saved before the "below" option: pre-fill its default (0 %).
+        meter = {CONF_CHECK_BELOW_PCT: DEFAULT_CHECK_BELOW_PCT, **data.get(CONF_METER, {})}
+        return data | {CONF_METER: meter}
 
     def _schema(self) -> vol.Schema:
         tariffs = [

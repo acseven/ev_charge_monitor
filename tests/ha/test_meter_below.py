@@ -69,17 +69,14 @@ async def test_marks_follow_the_option_quietly(hass: HomeAssistant, zone) -> Non
     )
 
     store = await _set_below(hass, entry, 5)
-    assert _marks(store, live, accepted, imported, no_car) == [MeterMark.VERIFIED] * 3 + [
-        MeterMark.NONE
-    ]
-    assert _marks(store, still) == [MeterMark.ACCEPTED]  # still divergent: "accepted" stays
+    assert _marks(store, live, imported, no_car) == [MeterMark.VERIFIED] * 2 + [MeterMark.NONE]
+    assert _marks(store, accepted, still) == [MeterMark.ACCEPTED] * 2  # OK or not: it stays
     assert not issues.async_get_issue(DOMAIN, ISSUE_PREFIX + live)
     assert "evcm_check" not in store.notifications
 
     store = await _set_below(hass, entry, 0)
-    assert _marks(store, live, accepted, imported, no_car) == [MeterMark.DIVERGENT] * 3 + [
-        MeterMark.NONE
-    ]
+    assert _marks(store, live, imported, no_car) == [MeterMark.DIVERGENT] * 2 + [MeterMark.NONE]
+    assert _marks(store, accepted, still) == [MeterMark.ACCEPTED] * 2
     assert not issues.async_get_issue(DOMAIN, ISSUE_PREFIX + imported)  # quiet, also in restore
     assert issues.async_get_issue(DOMAIN, ISSUE_PREFIX + live)  # live: as at every restart
     assert [c.data["message"] for c in calls] == ["clear_notification"]  # no check push
