@@ -3,7 +3,7 @@
 Charging sessions, energy and cost for your EV in Home Assistant, from the car's own sensors.
 No wallbox or energy meter required.
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
+[![Marketplace](https://img.shields.io/badge/Marketplace-add_from_link-41BDF5.svg)](#marketplace)
 [![Release](https://img.shields.io/github/v/release/acseven/ev_charge_monitor)](https://github.com/acseven/ev_charge_monitor/releases)
 [![License](https://img.shields.io/github/license/acseven/ev_charge_monitor)](LICENSE)
 [![Validate](https://github.com/acseven/ev_charge_monitor/actions/workflows/validate.yml/badge.svg)](https://github.com/acseven/ev_charge_monitor/actions/workflows/validate.yml)
@@ -39,12 +39,20 @@ No wallbox or energy meter required.
 
 Requires Home Assistant **2026.11** or newer.
 
-### HACS (custom repository)
+### Marketplace
 
-1. In Home Assistant, open **HACS**.
-2. Open the menu (**⋮**) at the top right, then **Custom repositories**.
-3. Add the URL `https://github.com/acseven/ev_charge_monitor` with the category **Integration**.
-4. Find **EV Charge and Monitoring** in HACS, select **Download**, then restart Home Assistant.
+The integration is not in the default Marketplace catalog yet, so you add it from a link.
+
+1. Go to **Settings** > **Marketplace**.
+2. In the upper-right corner, select **Add from link**.
+3. Under **GitHub link**, enter `acseven/ev_charge_monitor`, then select **Add**. If the
+   Marketplace asks for the type, select **Integration** and select **Add** again.
+4. If the Marketplace asks you to connect to GitHub, select **Continue**, open the link, enter
+   the code on GitHub and approve the connection. Adding a repository from a link needs this
+   connection.
+5. Select **EV Charge and Monitoring** in the list, then select **Install**. The dialog reminds
+   you that this community project is not reviewed or supported by the Home Assistant project.
+6. If Home Assistant shows a repair to restart, restart it.
 
 ### Manual
 
