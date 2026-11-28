@@ -210,3 +210,14 @@ import_sessions:
       default: true
       selector:
         boolean:
+delete_session:
+  fields:
+    config_entry_id: *entry
+    session_id:
+      required: true
+      selector:
+        text:
+    dry_run:
+      default: true
+      selector:
+        boolean:

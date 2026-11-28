@@ -67,6 +67,16 @@ def statistic_ids(entry: ConfigEntry) -> list[str]:
     ]
 
 
+def session_series(entry: ConfigEntry, rec: StoredSession) -> list[str]:
+    """Series ids that hold this session's energy: its vehicle and its location, if configured."""
+    subs = entry.subentries
+    return [
+        statistic_id(subs[sid].subentry_type, sid)
+        for sid in (rec.vehicle_id, rec.session.location_id)
+        if sid in subs and subs[sid].subentry_type in _KINDS
+    ]
+
+
 def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
     """Write every series from the Store; with ``since``, only the rows from that hour on.
 

@@ -71,6 +71,7 @@ no charging for** to 6 min. One stale or short value then does not start a sessi
 | `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. |
 | `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
+| `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
 | `add_meter_reading` | Stores a reading of a location's own meter. |
 | `edit_meter_reading` | Changes a stored reading. |
 | `delete_meter_reading` | Removes a stored reading. |
