@@ -1,0 +1,587 @@
+"""Actions (plan 01, section 4): get_sessions and the meter reading actions (slice 2)."""
+
+from __future__ import annotations
+
+import itertools
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import service
+from homeassistant.util import dt as dt_util
+
+from . import backfill
+from .backfill import session_hours
+from .const import DOMAIN, LOCATION_OTHER, LOCATION_UNKNOWN, SUBENTRY_LOCATION
+from .engine.costs import to_cents
+from .engine.meter import MeterError, ReadingKind, month_summary, to_markdown, to_tsv
+from .engine.models import EnergySource, Session, SessionFlag, session_source, to_utc
+from .importer import (
+    FIELD_DOMAINS,
+    MAX_DAYS,
+    ROLE_FIELDS,
+    TRACKER_FIELD,
+    PeriodSpec,
+    first_live_start,
+    import_response,
+    notify_import,
+    oldest_state,
+    period_config,
+    read_history,
+    replay,
+)
+from .meter import MeterLocation
+from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
+from .store import StoredSession
+
+ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+ATTR_VEHICLE = "vehicle"
+ATTR_LOCATION = "location"
+ATTR_START = "start"
+ATTR_END = "end"
+ATTR_LIMIT = "limit"
+ATTR_INCLUDE_IMPORTED = "include_imported"
+
+GET_SESSIONS_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_VEHICLE): cv.string,
+        vol.Optional(ATTR_LOCATION): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional(ATTR_START): cv.date,
+        vol.Optional(ATTR_END): cv.date,
+        vol.Optional(ATTR_LIMIT): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Optional(ATTR_INCLUDE_IMPORTED, default=True): cv.boolean,
+    }
+)
+
+
+def _local_midnight(day: date) -> datetime:
+    return dt_util.as_utc(datetime.combine(day, time(), tzinfo=dt_util.get_default_time_zone()))
+
+
+def _vehicle_id(hass: HomeAssistant, runtime: EvRuntime, device_id: str) -> str:
+    device = dr.async_get(hass).async_get(device_id)
+    ids = {i for d, i in device.identifiers if d == DOMAIN} if device else set()
+    match = ids & runtime.vehicles.keys()
+    if not match:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_vehicle")
+    return match.pop()
+
+
+def _location_ids(runtime: EvRuntime, names: list[str]) -> set[str]:
+    """Location ids from device ids, ids or names (case-insensitive); ``other`` / ``unknown``."""
+    by_key = {LOCATION_OTHER: LOCATION_OTHER, LOCATION_UNKNOWN: LOCATION_UNKNOWN}
+    for device in dr.async_entries_for_config_entry(
+        dr.async_get(runtime.hass), runtime.entry.entry_id
+    ):
+        for domain, sid in device.identifiers:
+            if domain == DOMAIN and sid in runtime.subentries(SUBENTRY_LOCATION):
+                by_key[device.id] = sid
+    for sid, sub in runtime.subentries(SUBENTRY_LOCATION).items():
+        by_key[sid.casefold()] = sid
+        by_key[sub.title.casefold()] = sid
+    out = set()
+    for name in names:
+        if (sid := by_key.get(name.casefold())) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_location",
+                translation_placeholders={"location": name},
+            )
+        out.add(sid)
+    return out
+
+
+def _money(value: Decimal | None) -> float | None:
+    return None if value is None else float(to_cents(value))
+
+
+def session_row(runtime: EvRuntime, rec: StoredSession, currency: str) -> dict[str, Any]:
+    """One session in the get_sessions response (prototype M shape)."""
+    s = rec.session
+    vehicle = runtime.vehicles.get(rec.vehicle_id)
+    return {
+        "session_id": s.session_id,
+        "vehicle": vehicle.name if vehicle else rec.vehicle_id,
+        "start": s.start.isoformat(),
+        "end": None if s.end is None else s.end.isoformat(),
+        "energy_kwh": float(round(s.energy_kwh, 3)),
+        "soc_start": s.soc_start,
+        "soc_end": s.soc_end,
+        "location_id": s.location_id,
+        "location": runtime.location_name(s.location_id),
+        "tariff_split": {k: float(round(v, 3)) for k, v in s.tariff_split.items()},
+        "cost": None if s.cost is None else _money(s.cost.total),
+        "currency": currency,
+        "energy_source": s.energy_source.value,
+        "gaps_min": float(round(s.gaps_min, 1)),
+        "flags": sorted(s.flags),
+        "source": session_source(s),
+    }
+
+
+async def _get_sessions(call: ServiceCall) -> ServiceResponse:
+    hass = call.hass
+    entry: EvConfigEntry = service.async_get_config_entry(
+        hass, DOMAIN, call.data[ATTR_CONFIG_ENTRY_ID]
+    )
+    runtime = entry.runtime_data
+    start, end = call.data.get(ATTR_START), call.data.get(ATTR_END)
+    if start and end and end < start:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="end_before_start")
+    records = runtime.store.query(
+        vehicle_id=_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])
+        if ATTR_VEHICLE in call.data
+        else None,
+        location_ids=_location_ids(runtime, call.data[ATTR_LOCATION])
+        if ATTR_LOCATION in call.data
+        else None,
+        start=_local_midnight(start) if start else None,
+        end=_local_midnight(end + timedelta(days=1)) if end else None,  # end date is inclusive
+        live_only=not call.data[ATTR_INCLUDE_IMPORTED],
+    )
+    if limit := call.data.get(ATTR_LIMIT):
+        records = records[-limit:]
+    currency = hass.config.currency
+    sessions = [session_row(runtime, r, currency) for r in records]
+    cost = sum((r.session.cost.total for r in records if r.session.cost), Decimal(0))
+    return {
+        "sessions": sessions,
+        "totals": {
+            "sessions": len(records),
+            "energy_kwh": float(round(sum((r.session.energy_kwh for r in records), Decimal(0)), 3)),
+            "cost": _money(cost),
+            "currency": currency,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------- meter readings
+ATTR_KIND = "kind"
+ATTR_VALUE = "value_kwh"
+ATTR_SESSION_ID = "session_id"
+ATTR_READING_ID = "reading_id"
+ATTR_DATETIME = "datetime"
+ATTR_NOTE = "note"
+ATTR_METER_SWAP = "meter_swap"
+ATTR_START_READING = "start_reading"
+ATTR_END_READING = "end_reading"
+ATTR_ACCEPT = "accept"
+ATTR_MONTH = "month"
+ATTR_FORMAT = "format"
+ATTR_DECIMAL_SEP = "decimal_separator"
+
+def _decimal(value: Any) -> Decimal:
+    """UI floats via str (no binary noise); range and decimals: MeterLocation (clean_kwh)."""
+    return Decimal(str(value))
+
+
+_KWH = vol.Coerce(_decimal)
+_ENTRY = {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string}
+_READING_FIELDS = {
+    vol.Optional(ATTR_DATETIME): cv.datetime,
+    vol.Optional(ATTR_NOTE): cv.string,
+    vol.Optional(ATTR_METER_SWAP): cv.boolean,
+}
+ADD_SCHEMA = vol.Schema(
+    _ENTRY
+    | _READING_FIELDS
+    | {
+        vol.Required(ATTR_LOCATION): cv.string,
+        vol.Required(ATTR_KIND): vol.In([k.value for k in ReadingKind]),
+        vol.Required(ATTR_VALUE): _KWH,
+        vol.Optional(ATTR_SESSION_ID): cv.string,
+    }
+)
+EDIT_SCHEMA = vol.Schema(
+    _ENTRY
+    | _READING_FIELDS
+    | {vol.Required(ATTR_READING_ID): cv.string, vol.Optional(ATTR_VALUE): _KWH}
+)
+DELETE_SCHEMA = vol.Schema(_ENTRY | {vol.Required(ATTR_READING_ID): cv.string})
+SET_SESSION_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_SESSION_ID): cv.string,
+        vol.Optional(ATTR_START_READING): _KWH,
+        vol.Optional(ATTR_END_READING): _KWH,
+        vol.Optional(ATTR_ACCEPT): cv.boolean,
+    }
+)
+EXPORT_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_LOCATION): cv.string,
+        vol.Optional(ATTR_MONTH): cv.matches_regex(r"^\d{4}-(0[1-9]|1[0-2])$"),
+        vol.Optional(ATTR_FORMAT, default="rows"): vol.In(["rows", "tsv", "markdown"]),
+        vol.Optional(ATTR_DECIMAL_SEP): vol.In([".", ","]),
+    }
+)
+
+
+def _error(key: str, **placeholders: str) -> ServiceValidationError:
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
+
+
+def _runtime(call: ServiceCall) -> EvRuntime:
+    entry: EvConfigEntry = service.async_get_config_entry(
+        call.hass, DOMAIN, call.data[ATTR_CONFIG_ENTRY_ID]
+    )
+    return entry.runtime_data
+
+
+def _meter(runtime: EvRuntime, location: str) -> MeterLocation:
+    (sid,) = _location_ids(runtime, [location])
+    if (meter := runtime.meters.get(sid)) is None:
+        raise _error("not_meter_location")
+    return meter
+
+
+def _reading(runtime: EvRuntime, reading_id: str) -> tuple[MeterLocation, Any]:
+    reading = runtime.store.reading(reading_id)
+    meter = runtime.meters.get(reading.location_id) if reading else None
+    if reading is None or meter is None:
+        raise _error("unknown_reading")
+    return meter, reading
+
+
+def _ts(call: ServiceCall) -> datetime | None:
+    """A naive UI date / time is local time (finding 2)."""
+    ts = call.data.get(ATTR_DATETIME)
+    return None if ts is None else dt_util.as_utc(ts)
+
+
+def _check(meter: MeterLocation, session_id: str | None) -> dict[str, Any] | None:
+    result = meter.check(session_id) if session_id else None
+    if result is None:
+        return None
+    pct = result.diff_pct
+    return {
+        "status": result.status.value,
+        "diff_kwh": float(round(result.diff_kwh, 3)),
+        "diff_pct": None if pct is None else float(round(pct, 1)),
+    }
+
+
+async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
+    runtime = _runtime(call)
+    meter = _meter(runtime, call.data[ATTR_LOCATION])
+    try:
+        reading, warnings = meter.add_reading(
+            ReadingKind(call.data[ATTR_KIND]),
+            call.data[ATTR_VALUE],
+            session_id=call.data.get(ATTR_SESSION_ID),
+            ts=_ts(call),
+            note=call.data.get(ATTR_NOTE, ""),
+            meter_swap=call.data.get(ATTR_METER_SWAP, False),
+        )
+    except MeterError as err:
+        raise _error(err.key) from err
+    return {
+        "reading_id": reading.reading_id,
+        "session_id": reading.session_id,
+        "warnings": warnings,
+        "check": _check(meter, reading.session_id),
+    }
+
+
+async def _edit_meter_reading(call: ServiceCall) -> ServiceResponse:
+    runtime = _runtime(call)
+    meter, reading = _reading(runtime, call.data[ATTR_READING_ID])
+    try:
+        warnings = meter.edit_reading(
+            reading,
+            value_kwh=call.data.get(ATTR_VALUE),
+            ts=_ts(call),
+            note=call.data.get(ATTR_NOTE),
+            meter_swap=call.data.get(ATTR_METER_SWAP),
+        )
+    except MeterError as err:
+        raise _error(err.key) from err
+    return {"warnings": warnings, "check": _check(meter, reading.session_id)}
+
+
+async def _delete_meter_reading(call: ServiceCall) -> None:
+    runtime = _runtime(call)
+    meter, reading = _reading(runtime, call.data[ATTR_READING_ID])
+    meter.delete_reading(reading)
+
+
+async def _set_session_meter(call: ServiceCall) -> ServiceResponse:
+    runtime = _runtime(call)
+    sid = call.data[ATTR_SESSION_ID]
+    rec = runtime.store.session(sid)
+    meter = runtime.meters.get(rec.session.location_id or "") if rec else None
+    if rec is None or meter is None:
+        raise _error("unknown_session")
+    try:
+        warnings = meter.set_session(
+            sid, call.data.get(ATTR_START_READING), call.data.get(ATTR_END_READING)
+        )
+        if call.data.get(ATTR_ACCEPT):
+            meter.accept(sid)
+    except MeterError as err:
+        raise _error(err.key) from err
+    return {"warnings": warnings, "status": meter.status(rec), "check": _check(meter, sid)}
+
+
+def _month_range(month: str | None) -> tuple[datetime, datetime]:
+    today = dt_util.now().date()
+    year, mon = map(int, month.split("-")) if month else (today.year, today.month)
+    first = date(year, mon, 1)
+    nxt = date(year + mon // 12, mon % 12 + 1, 1)
+    return _local_midnight(first), _local_midnight(nxt)
+
+
+async def _export_meter_readings(call: ServiceCall) -> ServiceResponse:
+    """Rows of one meter location in one month; response only (decision 2026-11-27: no files)."""
+    hass = call.hass
+    runtime = _runtime(call)
+    meter = _meter(runtime, call.data[ATTR_LOCATION])
+    start, end = _month_range(call.data.get(ATTR_MONTH))
+    rows = meter.rows(start, end)
+    summary = month_summary(rows)
+    currency = hass.config.currency
+    response: dict[str, Any] = {
+        "location": meter.name,
+        "month": dt_util.as_local(start).strftime("%Y-%m"),
+        "currency": currency,
+        "rows": [r.to_dict() for r in rows],
+        "summary": {
+            "sessions": summary["sessions"],
+            "meter_kwh": float(round(summary["meter_kwh"], 3)),
+            "car_kwh": float(round(summary["car_kwh"], 3)),
+            "losses_pct": None
+            if summary["losses_pct"] is None
+            else float(round(summary["losses_pct"], 1)),
+            "cost": _money(summary["cost"]),
+            "divergent": summary["divergent"],
+            "to_complete": summary["to_complete"],
+        },
+    }
+    if (fmt := call.data[ATTR_FORMAT]) != "rows":
+        # Decision 7 and Q5: pt gives comma decimals and pt labels; other languages: point, en.
+        lang = hass.config.language or "en"
+        sep = call.data.get(ATTR_DECIMAL_SEP, "," if lang.startswith("pt") else ".")
+        response["text"] = (to_tsv if fmt == "tsv" else to_markdown)(
+            rows, decimal_sep=sep, lang=lang
+        )
+    return response
+
+
+# ------------------------------------------------------------------------- manual session
+ATTR_ENERGY = "energy_kwh"
+ATTR_SOC_START = "soc_start"
+ATTR_SOC_END = "soc_end"
+_SOC = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+ADD_SESSION_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_VEHICLE): cv.string,
+        vol.Required(ATTR_START): cv.datetime,
+        vol.Required(ATTR_END): cv.datetime,
+        vol.Required(ATTR_ENERGY): vol.All(vol.Coerce(float), vol.Range(min=0.001, max=1000)),
+        vol.Optional(ATTR_LOCATION): cv.string,
+        vol.Optional(ATTR_SOC_START): _SOC,
+        vol.Optional(ATTR_SOC_END): _SOC,
+    }
+)
+
+
+def _manual_location(runtime: EvRuntime, location: str | None) -> str:
+    """Location device / name / id, ``other`` / ``unknown``, or a zone of today (Q7.4)."""
+    if not location:
+        return LOCATION_UNKNOWN
+    if location.startswith("zone."):
+        return runtime.location_for_zone(location)
+    (sid,) = _location_ids(runtime, [location])
+    return sid
+
+
+async def _add_session(call: ServiceCall) -> ServiceResponse:
+    """One manual past session (plan 02, section 9): flags imported + manual, no alerts."""
+    runtime = _runtime(call)
+    vehicle_id = _vehicle_id(call.hass, runtime, call.data[ATTR_VEHICLE])
+    start, end = dt_util.as_utc(call.data[ATTR_START]), dt_util.as_utc(call.data[ATTR_END])
+    if end <= start:
+        raise _error("end_before_start")
+    if end > dt_util.utcnow():
+        raise _error("session_in_future")
+    soc_start, soc_end = call.data.get(ATTR_SOC_START), call.data.get(ATTR_SOC_END)
+    if soc_start is not None and soc_end is not None and soc_end < soc_start:
+        raise _error("soc_decrease")
+    location_id = _manual_location(runtime, call.data.get(ATTR_LOCATION))
+    vehicle = runtime.vehicles[vehicle_id]
+    live = vehicle.detector.current_session()
+    if runtime.store.overlapping(vehicle_id, start, end) or (
+        live is not None and to_utc(live.start) < end
+    ):
+        raise _error("session_overlap")
+    session = Session(
+        start=start,
+        end=end,
+        energy_kwh=_decimal(call.data[ATTR_ENERGY]),
+        soc_start=soc_start,
+        soc_end=soc_end,
+        location_id=location_id,
+        energy_source=EnergySource.MANUAL,
+        flags={SessionFlag.IMPORTED, SessionFlag.MANUAL},
+    )
+    if session.soc_start is None or session.soc_end is None:
+        session.flags.add(SessionFlag.NO_SOC)
+    price = runtime.price_for(location_id)  # Q7.8: no price history, today's price
+    session.cost = vehicle.cost(session, price)
+    if session.cost is not None:
+        session.flags.add(SessionFlag.PRICE_TODAY)
+    rec = StoredSession(vehicle_id, session, price, hours=session_hours(session))  # even spread
+    # Not via VehicleRuntime._finish: no listeners, no meter requests, no notify (section 7).
+    await runtime.store.async_add_session_now(rec)
+    backfill.async_write(runtime)
+    return {"session": session_row(runtime, rec, call.hass.config.currency)}
+
+
+# ------------------------------------------------------------------------- recorder import
+ATTR_PERIODS = "periods"
+ATTR_DRY_RUN = "dry_run"
+_WORDS = vol.All(cv.ensure_list, [cv.string])
+_MINUTES = vol.All(vol.Coerce(float), vol.Range(min=0, max=240))
+PERIOD_SCHEMA = vol.Schema(  # only these roles: no other entity can be mapped
+    {
+        vol.Optional("from"): cv.datetime,
+        vol.Optional("to"): cv.datetime,
+        vol.Required("power_entity"): cv.entity_domain(FIELD_DOMAINS["power_entity"]),
+        **{
+            vol.Optional(f): cv.entity_domain(FIELD_DOMAINS[f])
+            for f in ("status_entity", "plug_entity", "soc_entity", TRACKER_FIELD)
+        },
+        vol.Optional("charging_values"): _WORDS,
+        vol.Optional("plug_connected"): _WORDS,
+        vol.Optional("plug_disconnected"): _WORDS,
+        vol.Optional("start_confirm_min"): _MINUTES,
+        vol.Optional("end_after_min"): _MINUTES,
+    }
+)
+IMPORT_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_VEHICLE): cv.string,
+        vol.Required(ATTR_START): cv.date,
+        vol.Required(ATTR_END): cv.date,
+        vol.Required(ATTR_PERIODS): vol.All(cv.ensure_list, vol.Length(min=1), [PERIOD_SCHEMA]),
+        vol.Optional(ATTR_DRY_RUN, default=True): cv.boolean,
+    }
+)
+
+
+def _specs(
+    vehicle: VehicleRuntime, items: list[dict[str, Any]], start: datetime, end: datetime
+) -> list[PeriodSpec]:
+    """Periods clipped to ``[start, end)``, in time order; overlap is an error."""
+    specs = []
+    for item in items:
+        lo = max(start, dt_util.as_utc(item.get("from", start)))
+        hi = min(end, dt_util.as_utc(item.get("to", end)))
+        if hi <= lo:
+            continue  # outside the window
+        entities = {role: item[f] for f, role in ROLE_FIELDS.items() if f in item}
+        config = period_config(vehicle.detector.config, item)
+        specs.append(PeriodSpec(lo, hi, entities, item.get(TRACKER_FIELD), config))
+    specs.sort(key=lambda p: p.start)
+    if any(b.start < a.end for a, b in itertools.pairwise(specs)):
+        raise _error("period_overlap")
+    return specs
+
+
+async def _import_sessions(call: ServiceCall) -> ServiceResponse:
+    """Recorder import (plan 02, sections 3-7). Dry run: stores nothing, sends nothing.
+
+    Real import: the new sessions go to the Store (one save), duplicates are skipped; no live
+    sensor, event, meter request or reminder (the runtime is not called); one summary notification.
+    """
+    hass, runtime = call.hass, _runtime(call)
+    vehicle = runtime.vehicles[_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])]
+    first_day, last_day = call.data[ATTR_START], call.data[ATTR_END]
+    if last_day < first_day:
+        raise _error("end_before_start")
+    if (last_day - first_day).days >= MAX_DAYS:
+        raise _error("span_too_long", max_days=str(MAX_DAYS))
+    if "recorder" not in hass.config.components:
+        raise _error("recorder_not_running")
+    from homeassistant.components.recorder import get_instance
+
+    recorder = get_instance(hass)
+    oldest = await recorder.async_add_executor_job(oldest_state, hass)
+    if oldest is None or dt_util.as_local(oldest).date() > first_day:
+        day = dt_util.as_local(oldest).date().isoformat() if oldest else "-"
+        raise _error("history_not_available", oldest=day)
+    start = _local_midnight(first_day)
+    end = min(_local_midnight(last_day + timedelta(days=1)), dt_util.utcnow())
+    if (live := first_live_start(vehicle)) is not None:
+        end = min(end, live)  # never compete with live data (section 5.2)
+    if end <= start:
+        raise _error("no_range_before_live")
+    specs = _specs(vehicle, call.data[ATTR_PERIODS], start, end)
+    if runtime.import_lock.locked():
+        raise _error("import_in_progress")
+    async with runtime.import_lock:
+        history = await recorder.async_add_executor_job(read_history, hass, specs, start, end)
+        zones = {s.object_id for s in hass.states.async_all("zone")}
+        result = await hass.async_add_executor_job(replay, specs, history, end, zones)
+        currency = hass.config.currency
+        dry_run = call.data[ATTR_DRY_RUN]
+        response, new = import_response(
+            hass,
+            runtime,
+            vehicle,
+            result,
+            (start, end),
+            lambda r: session_row(runtime, r, currency),
+            dry_run=dry_run,
+        )
+        if dry_run:
+            return response
+        for rec in new:  # overlap was checked inside the lock: no other import runs
+            runtime.store.add_session(rec, save=False)
+        try:
+            await runtime.store.async_save()
+        except BaseException:
+            added = {id(r) for r in new}  # not saved: take them out again
+            runtime.store.sessions = [r for r in runtime.store.sessions if id(r) not in added]
+            raise
+        backfill.async_write(runtime)  # rebuilt from the Store: a second import gives the same rows
+    # Targets of the new sessions' locations; with nothing new, of the duplicates' locations.
+    locations = {r.session.location_id or "" for r in new} or {
+        i["location_id"] or "" for i in response["sessions"]
+    }
+    notify_import(hass, runtime, response["totals"], locations)
+    return response
+
+
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the actions."""
+    hass.services.async_register(
+        DOMAIN,
+        "get_sessions",
+        _get_sessions,
+        schema=GET_SESSIONS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    for name, handler, schema, response in (
+        ("add_meter_reading", _add_meter_reading, ADD_SCHEMA, SupportsResponse.OPTIONAL),
+        ("edit_meter_reading", _edit_meter_reading, EDIT_SCHEMA, SupportsResponse.OPTIONAL),
+        ("delete_meter_reading", _delete_meter_reading, DELETE_SCHEMA, SupportsResponse.NONE),
+        ("set_session_meter", _set_session_meter, SET_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
+        ("export_meter_readings", _export_meter_readings, EXPORT_SCHEMA, SupportsResponse.ONLY),
+        ("add_session", _add_session, ADD_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
+        ("import_sessions", _import_sessions, IMPORT_SCHEMA, SupportsResponse.OPTIONAL),
+    ):
+        hass.services.async_register(
+            DOMAIN, name, handler, schema=schema, supports_response=response
+        )

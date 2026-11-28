@@ -1,0 +1,434 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EV Charge and Monitoring",
+        "description": "Crie a integração. Depois adicione tarifários, locais e veículos na página da integração."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "O EV Charge and Monitoring já está configurado. Adicione veículos, locais e tarifários à entrada existente."
+    }
+  },
+  "config_subentries": {
+    "vehicle": {
+      "initiate_flow": { "user": "Adicionar veículo" },
+      "entry_type": "Veículo",
+      "step": {
+        "user": {
+          "title": "Veículo",
+          "description": "Escolha as entidades do próprio carro. Só a potência de carregamento é obrigatória.",
+          "data": {
+            "name": "Nome",
+            "power_entity": "Potência de carregamento",
+            "status_entity": "Estado de carregamento",
+            "charging_values": "Valores de estado que significam \"a carregar\"",
+            "plug_entity": "Estado da ficha",
+            "plug_connected_values": "Valores da ficha que significam \"ligada\"",
+            "plug_disconnected_values": "Valores da ficha que significam \"desligada\"",
+            "soc_entity": "Estado de carga (SoC)",
+            "tracker_entity": "Localizador",
+            "usable_capacity_kwh": "Capacidade útil da bateria"
+          },
+          "data_description": {
+            "tracker_entity": "Usado só para encontrar a zona no início da sessão. As coordenadas nunca são guardadas."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Deteção avançada",
+              "data": {
+                "min_power_w": "Potência mínima de carregamento",
+                "start_confirm_min": "Iniciar após carregar durante",
+                "end_after_min": "Terminar após sem carregar durante",
+                "merge_gap_min": "Juntar sessões separadas por menos de",
+                "min_session_kwh": "Ignorar sessões abaixo de"
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Veículo",
+          "data": {
+            "name": "Nome",
+            "power_entity": "Potência de carregamento",
+            "status_entity": "Estado de carregamento",
+            "charging_values": "Valores de estado que significam \"a carregar\"",
+            "plug_entity": "Estado da ficha",
+            "plug_connected_values": "Valores da ficha que significam \"ligada\"",
+            "plug_disconnected_values": "Valores da ficha que significam \"desligada\"",
+            "soc_entity": "Estado de carga (SoC)",
+            "tracker_entity": "Localizador",
+            "usable_capacity_kwh": "Capacidade útil da bateria"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Deteção avançada",
+              "data": {
+                "min_power_w": "Potência mínima de carregamento",
+                "start_confirm_min": "Iniciar após carregar durante",
+                "end_after_min": "Terminar após sem carregar durante",
+                "merge_gap_min": "Juntar sessões separadas por menos de",
+                "min_session_kwh": "Ignorar sessões abaixo de"
+              }
+            }
+          }
+        }
+      },
+      "abort": { "reconfigure_successful": "O veículo foi atualizado." }
+    },
+    "location": {
+      "initiate_flow": { "user": "Adicionar local" },
+      "entry_type": "Local",
+      "step": {
+        "user": {
+          "title": "Local",
+          "description": "Uma sessão pertence ao local cuja zona contém o carro quando o carregamento começa.",
+          "data": {
+            "name": "Nome",
+            "zone": "Zona",
+            "tariff": "Tarifário",
+            "meter_mode": "Contador"
+          },
+          "sections": {
+            "meter": {
+              "name": "Contador próprio (leitura manual)",
+              "description": "Só usado quando o modo do contador é \"Contador próprio, leitura manual\".",
+              "data": {
+                "meter_decimals": "Casas decimais do contador",
+                "meter_initial_kwh": "Leitura inicial",
+                "notify_target": "Telemóvel para pedidos de leitura",
+                "check_pct": "Limite da verificação (%)",
+                "check_abs_kwh": "Limite da verificação (kWh)",
+                "remind_after_h": "Lembrar após (horas)",
+                "repairs_issue": "Criar um problema em Reparações quando divergir"
+              },
+              "data_description": {
+                "notify_target": "Uma ação notify mobile_app. Vazio: uma notificação persistente lista as sessões por completar.",
+                "check_pct": "Energia do contador acima da do carro mais do que isto diverge."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Local",
+          "data": {
+            "name": "Nome",
+            "zone": "Zona",
+            "tariff": "Tarifário",
+            "meter_mode": "Contador"
+          },
+          "sections": {
+            "meter": {
+              "name": "Contador próprio (leitura manual)",
+              "description": "Só usado quando o modo do contador é \"Contador próprio, leitura manual\".",
+              "data": {
+                "meter_decimals": "Casas decimais do contador",
+                "meter_initial_kwh": "Leitura inicial",
+                "notify_target": "Telemóvel para pedidos de leitura",
+                "check_pct": "Limite da verificação (%)",
+                "check_abs_kwh": "Limite da verificação (kWh)",
+                "remind_after_h": "Lembrar após (horas)",
+                "repairs_issue": "Criar um problema em Reparações quando divergir"
+              },
+              "data_description": {
+                "notify_target": "Uma ação notify mobile_app. Vazio: uma notificação persistente lista as sessões por completar.",
+                "check_pct": "Energia do contador acima da do carro mais do que isto diverge."
+              }
+            }
+          }
+        }
+      },
+      "abort": {
+        "no_tariff": "Adicione primeiro um tarifário.",
+        "reconfigure_successful": "O local foi atualizado."
+      },
+      "error": {
+        "notify_target_unknown": "Escolha um telemóvel da lista (um serviço notify mobile_app)."
+      }
+    },
+    "tariff": {
+      "initiate_flow": { "user": "Adicionar tarifário" },
+      "entry_type": "Tarifário",
+      "step": {
+        "user": {
+          "title": "Tarifário",
+          "description": "Tarifário simples: um preço por kWh, fixo ou de uma entidade.",
+          "data": { "name": "Nome", "price_per_kwh": "Preço", "price_entity": "Entidade de preço" }
+        },
+        "reconfigure": {
+          "title": "Tarifário",
+          "data": { "name": "Nome", "price_per_kwh": "Preço", "price_entity": "Entidade de preço" }
+        }
+      },
+      "error": { "price_one_of": "Defina um preço fixo ou uma entidade de preço, não ambos." },
+      "abort": { "reconfigure_successful": "O tarifário foi atualizado." }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opções",
+        "data": { "other_price_per_kwh": "Preço em outros locais / públicos" }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "charging": { "name": "A carregar" }
+    },
+    "sensor": {
+      "session_energy": { "name": "Energia da sessão" },
+      "session_cost": { "name": "Custo da sessão" },
+      "session_duration": { "name": "Duração da sessão" },
+      "session_soc_gained": { "name": "SoC ganho na sessão" },
+      "total_energy": { "name": "Energia total" },
+      "total_cost": { "name": "Custo total" },
+      "month_energy": { "name": "Energia este mês" },
+      "month_cost": { "name": "Custo este mês" },
+      "last_session_end": { "name": "Fim da última sessão" },
+      "source_status": {
+        "name": "Estado da fonte",
+        "state": {
+          "ok": "OK",
+          "no_power": "Sem potência de carregamento",
+          "no_status": "Sem estado de carregamento",
+          "no_tariff": "Sem tarifário"
+        }
+      },
+      "soc_energy_deviation": { "name": "Desvio energia vs SoC" },
+      "location_month_energy": { "name": "Energia este mês" },
+      "location_month_cost": { "name": "Custo este mês" },
+      "location_month_sessions": { "name": "Sessões este mês" },
+      "meter_month_energy": { "name": "Energia do contador este mês" },
+      "meter_month_losses": { "name": "Perdas este mês" },
+      "meter_divergent": { "name": "Sessões divergentes este mês" },
+      "meter_to_complete": {
+        "name": "Sessões por completar",
+        "state_attributes": {
+          "session_ids": { "name": "Sessões" }
+        }
+      }
+    },
+    "event": {
+      "session": {
+        "name": "Sessão",
+        "state_attributes": {
+          "event_type": {
+            "state": { "session_started": "Sessão iniciada", "session_ended": "Sessão terminada" }
+          }
+        }
+      }
+    },
+    "number": {
+      "meter_reading": { "name": "Leitura do contador" }
+    },
+    "button": {
+      "meter_register_start": { "name": "Registar leitura inicial" },
+      "meter_register_end": { "name": "Registar leitura final" }
+    }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Obter sessões",
+      "description": "Devolve as sessões de carregamento que cumprem os filtros, com totais.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada do EV Charge and Monitoring."
+        },
+        "vehicle": { "name": "Veículo", "description": "Só sessões deste veículo." },
+        "location": {
+          "name": "Local",
+          "description": "Dispositivos, nomes ou ids de locais; também \"other\" e \"unknown\"."
+        },
+        "start": { "name": "De", "description": "Primeiro dia (hora local)." },
+        "end": { "name": "Até", "description": "Último dia, incluído (hora local)." },
+        "limit": { "name": "Limite", "description": "Só as N sessões mais recentes." },
+        "include_imported": {
+          "name": "Incluir importadas",
+          "description": "Também as sessões importadas e manuais (por omissão: sim)."
+        }
+      }
+    },
+    "add_meter_reading": {
+      "name": "Adicionar leitura do contador",
+      "description": "Guarda uma leitura do contador próprio de um local.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada EV Charge and Monitoring."
+        },
+        "location": { "name": "Local", "description": "O local com contador (dispositivo)." },
+        "kind": {
+          "name": "Tipo",
+          "description": "Início ou fim de uma sessão, ou leitura avulsa."
+        },
+        "value_kwh": { "name": "Leitura", "description": "Valor do contador em kWh." },
+        "session_id": {
+          "name": "Sessão",
+          "description": "Id da sessão (por omissão: a sessão a que falta esta leitura)."
+        },
+        "datetime": {
+          "name": "Data e hora",
+          "description": "Quando o contador foi lido (por omissão: agora)."
+        },
+        "note": { "name": "Nota", "description": "Texto livre." },
+        "meter_swap": {
+          "name": "Troca de contador",
+          "description": "O contador foi substituído: aceita um valor abaixo do anterior."
+        }
+      }
+    },
+    "edit_meter_reading": {
+      "name": "Editar leitura do contador",
+      "description": "Altera uma leitura guardada.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada EV Charge and Monitoring."
+        },
+        "reading_id": { "name": "Leitura", "description": "Id da leitura." },
+        "value_kwh": { "name": "Leitura", "description": "Valor do contador em kWh." },
+        "datetime": {
+          "name": "Data e hora",
+          "description": "Quando o contador foi lido (por omissão: agora)."
+        },
+        "note": { "name": "Nota", "description": "Texto livre." },
+        "meter_swap": {
+          "name": "Troca de contador",
+          "description": "O contador foi substituído: aceita um valor abaixo do anterior."
+        }
+      }
+    },
+    "delete_meter_reading": {
+      "name": "Apagar leitura do contador",
+      "description": "Remove uma leitura guardada.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada EV Charge and Monitoring."
+        },
+        "reading_id": { "name": "Leitura", "description": "Id da leitura." }
+      }
+    },
+    "set_session_meter": {
+      "name": "Definir leituras da sessão",
+      "description": "Define as leituras inicial e final de uma sessão, ou aceita uma divergência.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada EV Charge and Monitoring."
+        },
+        "session_id": { "name": "Sessão", "description": "Id da sessão." },
+        "start_reading": {
+          "name": "Leitura inicial",
+          "description": "Valor do contador no início, em kWh."
+        },
+        "end_reading": {
+          "name": "Leitura final",
+          "description": "Valor do contador no fim, em kWh."
+        },
+        "accept": {
+          "name": "Aceitar",
+          "description": "Aceita a diferença entre contador e carro."
+        }
+      }
+    },
+    "export_meter_readings": {
+      "name": "Exportar leituras do contador",
+      "description": "Devolve as sessões de um local com contador num mês, com totais, e opcionalmente uma tabela em texto.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada EV Charge and Monitoring."
+        },
+        "location": { "name": "Local", "description": "O local com contador (dispositivo)." },
+        "month": { "name": "Mês", "description": "AAAA-MM (por omissão: este mês)." },
+        "format": {
+          "name": "Formato",
+          "description": "rows, tsv (folha de cálculo / email) ou markdown."
+        },
+        "decimal_separator": {
+          "name": "Separador decimal",
+          "description": "Por omissão: vírgula em português, senão ponto."
+        }
+      }
+    },
+    "add_session": {
+      "name": "Adicionar sessão",
+      "description": "Guarda à mão uma sessão de carregamento passada. Não altera os sensores ao vivo e não envia notificações.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada do EV Charge and Monitoring."
+        },
+        "vehicle": { "name": "Veículo", "description": "O veículo que carregou." },
+        "start": { "name": "Início", "description": "Início da sessão (hora local)." },
+        "end": { "name": "Fim", "description": "Fim da sessão (hora local); não no futuro." },
+        "energy_kwh": { "name": "Energia", "description": "Energia carregada, em kWh (mais de 0)." },
+        "location": {
+          "name": "Local",
+          "description": "Dispositivo, nome ou id do local; \"other\" ou \"unknown\" (por omissão); ou uma zona, associada com as zonas de hoje."
+        },
+        "soc_start": { "name": "SoC inicial", "description": "Nível da bateria no início, em %." },
+        "soc_end": { "name": "SoC final", "description": "Nível da bateria no fim, em %." }
+      }
+    },
+    "import_sessions": {
+      "name": "Importar sessões",
+      "description": "Importa sessões passadas do histórico do recorder. Devolve as sessões, os totais, as linhas ignoradas, as sobreposições com sessões guardadas e as falhas. Uma simulação não guarda nada e não envia notificações. Uma importação real guarda as sessões novas (com o preço de hoje), ignora as que se sobrepõem a sessões guardadas e envia uma notificação de resumo. Os sensores ao vivo não mudam.",
+      "fields": {
+        "config_entry_id": { "name": "Entrada da integração", "description": "A entrada EV Charge and Monitoring." },
+        "vehicle": { "name": "Veículo", "description": "O veículo a importar." },
+        "start": { "name": "Data de início", "description": "Primeiro dia a ler (data local)." },
+        "end": { "name": "Data de fim", "description": "Último dia a ler (data local). Cortado na primeira sessão ao vivo e no momento atual." },
+        "periods": { "name": "Períodos", "description": "Fontes por tempo: lista de itens com from, to, power_entity (obrigatório), status_entity, plug_entity, soc_entity, tracker_entity, charging_values, plug_connected, plug_disconnected, start_confirm_min, end_after_min. Os ids das entidades só são lidos, nunca guardados nem devolvidos." },
+        "dry_run": { "name": "Simulação", "description": "Só mostra o que uma importação daria; não guarda nada. Use false para guardar as sessões novas." }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_vehicle": { "message": "O dispositivo não é um veículo desta entrada." },
+    "unknown_location": { "message": "Local desconhecido: {location}." },
+    "end_before_start": { "message": "A data de fim é anterior à data de início." },
+    "reading_below_previous": {
+      "message": "A leitura é inferior à anterior. Marque \"Troca de contador\" se o contador foi substituído."
+    },
+    "negative_session_energy": {
+      "message": "A leitura final é inferior à leitura inicial da sessão. Verifique as duas leituras."
+    },
+    "no_session_to_complete": {
+      "message": "Nenhuma sessão precisa desta leitura. Indique o id da sessão."
+    },
+    "unknown_reading": { "message": "Leitura do contador desconhecida." },
+    "unknown_session": { "message": "Sessão desconhecida, ou não é de um local com contador." },
+    "not_meter_location": { "message": "Este local não tem contador próprio." },
+    "no_value": { "message": "Escreva primeiro a leitura do contador." },
+    "invalid_value": { "message": "A leitura tem de ser um número de 0 a 10 000 000 kWh." },
+    "reading_above_next": {
+      "message": "A leitura é superior à seguinte. Marque \"Troca de contador\" na leitura seguinte se o contador foi substituído."
+    },
+    "session_overlap": {
+      "message": "A sessão sobrepõe-se a uma sessão deste veículo. Nada foi guardado."
+    },
+    "soc_decrease": { "message": "O SoC final é inferior ao SoC inicial." },
+    "session_in_future": { "message": "O fim da sessão está no futuro." },
+    "history_not_available": { "message": "O recorder não tem histórico para esta data de início. Dados mais antigos: {oldest}." },
+    "period_overlap": { "message": "Dois períodos sobrepõem-se." },
+    "import_in_progress": { "message": "Já está a correr uma importação para esta entrada." },
+    "recorder_not_running": { "message": "O recorder não está a correr." },
+    "span_too_long": { "message": "O intervalo é longo demais: no máximo {max_days} dias por importação." },
+    "no_range_before_live": { "message": "Nada a importar: não resta tempo no intervalo antes da primeira sessão ao vivo ou do momento atual." }
+  },
+  "selector": {
+    "meter_mode": {
+      "options": { "none": "Sem contador próprio", "manual": "Contador próprio, leitura manual" }
+    }
+  },
+  "issues": {
+    "meter_divergent": {
+      "title": "Contador e carro não coincidem em {location}",
+      "description": "Sessão {session}: contador {meter} kWh, carro {car} kWh ({diff} %). Corrija a leitura com a ação edit_meter_reading, ou aceite com set_session_meter."
+    }
+  }
+}

@@ -1,0 +1,314 @@
+"""Config flow: one entry, subentries for vehicle, location and tariff."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    OptionsFlow,
+    SubentryFlowResult,
+)
+from homeassistant.const import CONF_NAME
+from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import selector as sel
+
+from .const import (
+    CONF_ADVANCED,
+    CONF_CHARGING_VALUES,
+    CONF_CHECK_ABS_KWH,
+    CONF_CHECK_PCT,
+    CONF_END_AFTER_MIN,
+    CONF_MERGE_GAP_MIN,
+    CONF_METER,
+    CONF_METER_DECIMALS,
+    CONF_METER_INITIAL,
+    CONF_METER_MODE,
+    CONF_MIN_POWER_W,
+    CONF_MIN_SESSION_KWH,
+    CONF_NOTIFY_TARGET,
+    CONF_OTHER_PRICE,
+    CONF_PLUG_CONNECTED,
+    CONF_PLUG_DISCONNECTED,
+    CONF_PLUG_ENTITY,
+    CONF_POWER_ENTITY,
+    CONF_PRICE,
+    CONF_PRICE_ENTITY,
+    CONF_REMIND_AFTER_H,
+    CONF_REPAIRS,
+    CONF_SOC_ENTITY,
+    CONF_START_CONFIRM_MIN,
+    CONF_STATUS_ENTITY,
+    CONF_TARIFF,
+    CONF_TRACKER_ENTITY,
+    CONF_USABLE_CAPACITY,
+    CONF_ZONE,
+    DEFAULT_CHARGING_STATUS_VALUES,
+    DEFAULT_CHECK_PCT,
+    DEFAULT_END_AFTER,
+    DEFAULT_MERGE_GAP,
+    DEFAULT_METER_DECIMALS,
+    DEFAULT_MIN_POWER_W,
+    DEFAULT_MIN_SESSION_KWH,
+    DEFAULT_OTHER_PRICE,
+    DEFAULT_PLUG_CONNECTED_VALUES,
+    DEFAULT_PLUG_DISCONNECTED_VALUES,
+    DEFAULT_REMIND_AFTER_H,
+    DEFAULT_START_CONFIRM,
+    DEFAULT_USABLE_CAPACITY_KWH,
+    DOMAIN,
+    METER_MANUAL,
+    METER_NONE,
+    SUBENTRY_LOCATION,
+    SUBENTRY_TARIFF,
+    SUBENTRY_VEHICLE,
+)
+
+TITLE = "EV Charge and Monitoring"
+
+
+def _entity(domain: str | list[str], device_class: str | None = None) -> sel.EntitySelector:
+    return sel.EntitySelector(sel.EntitySelectorConfig(domain=domain, device_class=device_class))
+
+
+def _number(step: float | str, unit: str, minimum: float = 0) -> sel.NumberSelector:
+    return sel.NumberSelector(
+        sel.NumberSelectorConfig(
+            min=minimum, step=step, mode=sel.NumberSelectorMode.BOX, unit_of_measurement=unit
+        )
+    )
+
+
+_VALUES = sel.TextSelector(sel.TextSelectorConfig(multiple=True))
+
+
+class EvConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Create the single entry; vehicles, locations and tariffs are subentries."""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Confirm and create."""
+        if self._async_current_entries():
+            return self.async_abort(reason="single_instance_allowed")
+        if user_input is not None:
+            return self.async_create_entry(title=TITLE, data={})
+        return self.async_show_form(step_id="user")
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Vehicle, location and tariff subentries."""
+        return {
+            SUBENTRY_VEHICLE: VehicleFlow,
+            SUBENTRY_LOCATION: LocationFlow,
+            SUBENTRY_TARIFF: TariffFlow,
+        }
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> EvOptionsFlow:
+        """Entry options."""
+        return EvOptionsFlow()
+
+
+class _SubentryFlow(ConfigSubentryFlow):
+    """Same form for add and reconfigure; the entry update listener reloads."""
+
+    def _schema(self) -> vol.Schema:
+        raise NotImplementedError
+
+    def _defaults(self) -> dict[str, Any]:
+        return {}
+
+    def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
+        return {}
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Add."""
+        errors: dict[str, str] = {}
+        if user_input is not None and not (errors := self._validate(user_input)):
+            title = user_input.pop(CONF_NAME)
+            return self.async_create_entry(title=title, data=user_input)
+        schema = self.add_suggested_values_to_schema(
+            self._schema(), user_input or self._defaults()
+        )
+        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Edit (same form, pre-filled)."""
+        subentry = self._get_reconfigure_subentry()
+        errors: dict[str, str] = {}
+        if user_input is not None and not (errors := self._validate(user_input)):
+            title = user_input.pop(CONF_NAME)
+            return self.async_update_and_abort(
+                self._get_entry(),
+                subentry,
+                title=title,
+                data=user_input,
+                reason="reconfigure_successful",  # our strings, not HA's common one
+            )
+        values = user_input or {CONF_NAME: subentry.title, **subentry.data}
+        schema = self.add_suggested_values_to_schema(self._schema(), values)
+        return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
+
+
+class VehicleFlow(_SubentryFlow):
+    """Car entities and detection settings."""
+
+    def _defaults(self) -> dict[str, Any]:
+        return {
+            CONF_CHARGING_VALUES: list(DEFAULT_CHARGING_STATUS_VALUES),
+            CONF_PLUG_CONNECTED: list(DEFAULT_PLUG_CONNECTED_VALUES),
+            CONF_PLUG_DISCONNECTED: list(DEFAULT_PLUG_DISCONNECTED_VALUES),
+            CONF_USABLE_CAPACITY: float(DEFAULT_USABLE_CAPACITY_KWH),
+            CONF_ADVANCED: {
+                CONF_MIN_POWER_W: float(DEFAULT_MIN_POWER_W),
+                CONF_START_CONFIRM_MIN: DEFAULT_START_CONFIRM.total_seconds() / 60,
+                CONF_END_AFTER_MIN: DEFAULT_END_AFTER.total_seconds() / 60,
+                CONF_MERGE_GAP_MIN: DEFAULT_MERGE_GAP.total_seconds() / 60,
+                CONF_MIN_SESSION_KWH: float(DEFAULT_MIN_SESSION_KWH),
+            },
+        }
+
+    def _schema(self) -> vol.Schema:
+        return vol.Schema(
+            {
+                vol.Required(CONF_NAME): sel.TextSelector(),
+                vol.Required(CONF_POWER_ENTITY): _entity("sensor", "power"),
+                vol.Optional(CONF_STATUS_ENTITY): _entity(["sensor", "binary_sensor"]),
+                vol.Optional(CONF_CHARGING_VALUES): _VALUES,
+                vol.Optional(CONF_PLUG_ENTITY): _entity(["sensor", "binary_sensor"]),
+                vol.Optional(CONF_PLUG_CONNECTED): _VALUES,
+                vol.Optional(CONF_PLUG_DISCONNECTED): _VALUES,
+                vol.Optional(CONF_SOC_ENTITY): _entity("sensor", "battery"),
+                vol.Optional(CONF_TRACKER_ENTITY): _entity(["device_tracker", "person"]),
+                vol.Optional(CONF_USABLE_CAPACITY): _number(0.1, "kWh", 1),
+                vol.Required(CONF_ADVANCED): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_MIN_POWER_W): _number(1, "W"),
+                            vol.Optional(CONF_START_CONFIRM_MIN): _number(1, "min"),
+                            vol.Optional(CONF_END_AFTER_MIN): _number(1, "min"),
+                            vol.Optional(CONF_MERGE_GAP_MIN): _number(1, "min"),
+                            vol.Optional(CONF_MIN_SESSION_KWH): _number(0.1, "kWh"),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
+            }
+        )
+
+
+class LocationFlow(_SubentryFlow):
+    """A zone, its tariff and, optionally, its own meter read by hand."""
+
+    def _defaults(self) -> dict[str, Any]:
+        return {
+            CONF_METER_MODE: METER_NONE,
+            CONF_METER: {
+                CONF_METER_DECIMALS: DEFAULT_METER_DECIMALS,
+                CONF_CHECK_PCT: DEFAULT_CHECK_PCT,
+                CONF_REMIND_AFTER_H: DEFAULT_REMIND_AFTER_H,
+                CONF_REPAIRS: False,
+            },
+        }
+
+    def _schema(self) -> vol.Schema:
+        tariffs = [
+            sel.SelectOptionDict(value=sid, label=sub.title)
+            for sid, sub in self._get_entry().subentries.items()
+            if sub.subentry_type == SUBENTRY_TARIFF
+        ]
+        return vol.Schema(
+            {
+                vol.Required(CONF_NAME): sel.TextSelector(),
+                vol.Required(CONF_ZONE): _entity("zone"),
+                vol.Required(CONF_TARIFF): sel.SelectSelector(
+                    sel.SelectSelectorConfig(options=tariffs)
+                ),
+                vol.Required(CONF_METER_MODE): sel.SelectSelector(
+                    sel.SelectSelectorConfig(
+                        options=[METER_NONE, METER_MANUAL], translation_key=CONF_METER_MODE
+                    )
+                ),
+                vol.Required(CONF_METER): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_METER_DECIMALS): sel.NumberSelector(
+                                sel.NumberSelectorConfig(min=0, max=3, step=1)
+                            ),
+                            vol.Optional(CONF_METER_INITIAL): _number("any", "kWh"),
+                            vol.Optional(CONF_NOTIFY_TARGET): sel.SelectSelector(
+                                sel.SelectSelectorConfig(options=self._notify_targets())
+                            ),
+                            vol.Optional(CONF_CHECK_PCT): _number(1, "%"),
+                            vol.Optional(CONF_CHECK_ABS_KWH): _number("any", "kWh"),
+                            vol.Optional(CONF_REMIND_AFTER_H): _number(1, "h", 1),
+                            vol.Optional(CONF_REPAIRS): sel.BooleanSelector(),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
+            }
+        )
+
+    def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
+        target = user_input.get(CONF_METER, {}).get(CONF_NOTIFY_TARGET)
+        if target and target not in self._notify_targets():
+            return {"base": "notify_target_unknown"}
+        return {}
+
+    def _notify_targets(self) -> list[str]:
+        """Mobile app notify services (decision 2: actionable push goes to one phone)."""
+        services = self.hass.services.async_services_for_domain("notify")
+        return sorted(s for s in services if s.startswith("mobile_app_"))
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Add; needs a tariff first."""
+        if not any(
+            s.subentry_type == SUBENTRY_TARIFF for s in self._get_entry().subentries.values()
+        ):
+            return self.async_abort(reason="no_tariff")
+        return await super().async_step_user(user_input)
+
+
+class TariffFlow(_SubentryFlow):
+    """Simple tariff: fixed price or a price entity."""
+
+    def _schema(self) -> vol.Schema:
+        return vol.Schema(
+            {
+                vol.Required(CONF_NAME): sel.TextSelector(),
+                vol.Optional(CONF_PRICE): _number("any", "€/kWh"),
+                vol.Optional(CONF_PRICE_ENTITY): _entity(["sensor", "input_number"]),
+            }
+        )
+
+    def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
+        if (CONF_PRICE in user_input) == (CONF_PRICE_ENTITY in user_input):
+            return {"base": "price_one_of"}
+        return {}
+
+
+class EvOptionsFlow(OptionsFlow):
+    """Price of the implicit 'other / public' location."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Single step."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        schema = vol.Schema({vol.Required(CONF_OTHER_PRICE): _number("any", "€/kWh")})
+        values = {CONF_OTHER_PRICE: DEFAULT_OTHER_PRICE, **self.config_entry.options}
+        return self.async_show_form(
+            step_id="init", data_schema=self.add_suggested_values_to_schema(schema, values)
+        )

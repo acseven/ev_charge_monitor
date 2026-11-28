@@ -1,0 +1,419 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EV Charge and Monitoring",
+        "description": "Create the integration. Then add tariffs, locations and vehicles from the integration page."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "EV Charge and Monitoring is already set up. Add vehicles, locations and tariffs to the existing entry."
+    }
+  },
+  "config_subentries": {
+    "vehicle": {
+      "initiate_flow": { "user": "Add vehicle" },
+      "entry_type": "Vehicle",
+      "step": {
+        "user": {
+          "title": "Vehicle",
+          "description": "Choose the car's own entities. Only the charging power is required.",
+          "data": {
+            "name": "Name",
+            "power_entity": "Charging power",
+            "status_entity": "Charging status",
+            "charging_values": "Status values that mean \"charging\"",
+            "plug_entity": "Plug state",
+            "plug_connected_values": "Plug values that mean \"connected\"",
+            "plug_disconnected_values": "Plug values that mean \"disconnected\"",
+            "soc_entity": "State of charge",
+            "tracker_entity": "Location tracker",
+            "usable_capacity_kwh": "Usable battery capacity"
+          },
+          "data_description": {
+            "tracker_entity": "Used only to find the zone at the start of a session. Coordinates are never stored."
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced detection",
+              "data": {
+                "min_power_w": "Minimum charging power",
+                "start_confirm_min": "Start after charging for",
+                "end_after_min": "End after no charging for",
+                "merge_gap_min": "Merge sessions closer than",
+                "min_session_kwh": "Ignore sessions below"
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Vehicle",
+          "data": {
+            "name": "Name",
+            "power_entity": "Charging power",
+            "status_entity": "Charging status",
+            "charging_values": "Status values that mean \"charging\"",
+            "plug_entity": "Plug state",
+            "plug_connected_values": "Plug values that mean \"connected\"",
+            "plug_disconnected_values": "Plug values that mean \"disconnected\"",
+            "soc_entity": "State of charge",
+            "tracker_entity": "Location tracker",
+            "usable_capacity_kwh": "Usable battery capacity"
+          },
+          "sections": {
+            "advanced": {
+              "name": "Advanced detection",
+              "data": {
+                "min_power_w": "Minimum charging power",
+                "start_confirm_min": "Start after charging for",
+                "end_after_min": "End after no charging for",
+                "merge_gap_min": "Merge sessions closer than",
+                "min_session_kwh": "Ignore sessions below"
+              }
+            }
+          }
+        }
+      },
+      "abort": { "reconfigure_successful": "The vehicle was updated." }
+    },
+    "location": {
+      "initiate_flow": { "user": "Add location" },
+      "entry_type": "Location",
+      "step": {
+        "user": {
+          "title": "Location",
+          "description": "A session belongs to the location whose zone contains the car when charging starts.",
+          "data": { "name": "Name", "zone": "Zone", "tariff": "Tariff", "meter_mode": "Meter" },
+          "sections": {
+            "meter": {
+              "name": "Own meter (manual reading)",
+              "description": "Only used when the meter mode is \"Own meter, manual reading\".",
+              "data": {
+                "meter_decimals": "Meter decimals",
+                "meter_initial_kwh": "Initial reading",
+                "notify_target": "Phone for reading requests",
+                "check_pct": "Cross-check limit (%)",
+                "check_abs_kwh": "Cross-check limit (kWh)",
+                "remind_after_h": "Remind after (hours)",
+                "repairs_issue": "Create a Repairs issue on divergence"
+              },
+              "data_description": {
+                "notify_target": "A mobile_app notify action. Empty: a persistent notification lists the sessions to complete.",
+                "check_pct": "Meter energy above the car energy by more than this is divergent."
+              }
+            }
+          }
+        },
+        "reconfigure": {
+          "title": "Location",
+          "data": { "name": "Name", "zone": "Zone", "tariff": "Tariff", "meter_mode": "Meter" },
+          "sections": {
+            "meter": {
+              "name": "Own meter (manual reading)",
+              "description": "Only used when the meter mode is \"Own meter, manual reading\".",
+              "data": {
+                "meter_decimals": "Meter decimals",
+                "meter_initial_kwh": "Initial reading",
+                "notify_target": "Phone for reading requests",
+                "check_pct": "Cross-check limit (%)",
+                "check_abs_kwh": "Cross-check limit (kWh)",
+                "remind_after_h": "Remind after (hours)",
+                "repairs_issue": "Create a Repairs issue on divergence"
+              },
+              "data_description": {
+                "notify_target": "A mobile_app notify action. Empty: a persistent notification lists the sessions to complete.",
+                "check_pct": "Meter energy above the car energy by more than this is divergent."
+              }
+            }
+          }
+        }
+      },
+      "abort": {
+        "no_tariff": "Add a tariff first.",
+        "reconfigure_successful": "The location was updated."
+      },
+      "error": {
+        "notify_target_unknown": "Choose a phone from the list (a mobile_app notify service)."
+      }
+    },
+    "tariff": {
+      "initiate_flow": { "user": "Add tariff" },
+      "entry_type": "Tariff",
+      "step": {
+        "user": {
+          "title": "Tariff",
+          "description": "Simple tariff: one price per kWh, fixed or from an entity.",
+          "data": { "name": "Name", "price_per_kwh": "Price", "price_entity": "Price entity" }
+        },
+        "reconfigure": {
+          "title": "Tariff",
+          "data": { "name": "Name", "price_per_kwh": "Price", "price_entity": "Price entity" }
+        }
+      },
+      "error": { "price_one_of": "Set a fixed price or a price entity, not both." },
+      "abort": { "reconfigure_successful": "The tariff was updated." }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": { "other_price_per_kwh": "Price at other / public locations" }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "charging": { "name": "Charging" }
+    },
+    "sensor": {
+      "session_energy": { "name": "Session energy" },
+      "session_cost": { "name": "Session cost" },
+      "session_duration": { "name": "Session duration" },
+      "session_soc_gained": { "name": "Session SoC gained" },
+      "total_energy": { "name": "Total energy" },
+      "total_cost": { "name": "Total cost" },
+      "month_energy": { "name": "Energy this month" },
+      "month_cost": { "name": "Cost this month" },
+      "last_session_end": { "name": "Last session end" },
+      "source_status": {
+        "name": "Source status",
+        "state": {
+          "ok": "OK",
+          "no_power": "No charging power",
+          "no_status": "No charging status",
+          "no_tariff": "No tariff"
+        }
+      },
+      "soc_energy_deviation": { "name": "Energy vs SoC deviation" },
+      "location_month_energy": { "name": "Energy this month" },
+      "location_month_cost": { "name": "Cost this month" },
+      "location_month_sessions": { "name": "Sessions this month" },
+      "meter_month_energy": { "name": "Meter energy this month" },
+      "meter_month_losses": { "name": "Losses this month" },
+      "meter_divergent": { "name": "Divergent sessions this month" },
+      "meter_to_complete": {
+        "name": "Sessions to complete",
+        "state_attributes": {
+          "session_ids": { "name": "Sessions" }
+        }
+      }
+    },
+    "event": {
+      "session": {
+        "name": "Session",
+        "state_attributes": {
+          "event_type": {
+            "state": { "session_started": "Session started", "session_ended": "Session ended" }
+          }
+        }
+      }
+    },
+    "number": {
+      "meter_reading": { "name": "Meter reading" }
+    },
+    "button": {
+      "meter_register_start": { "name": "Register start reading" },
+      "meter_register_end": { "name": "Register end reading" }
+    }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Get sessions",
+      "description": "Returns the charging sessions that match the filters, with totals.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "vehicle": { "name": "Vehicle", "description": "Only sessions of this vehicle." },
+        "location": {
+          "name": "Location",
+          "description": "Location devices, names or ids; also \"other\" and \"unknown\"."
+        },
+        "start": { "name": "From", "description": "First day (local time)." },
+        "end": { "name": "To", "description": "Last day, included (local time)." },
+        "limit": { "name": "Limit", "description": "Only the most recent N sessions." },
+        "include_imported": {
+          "name": "Include imported",
+          "description": "Also imported and manual sessions (default: yes)."
+        }
+      }
+    },
+    "add_meter_reading": {
+      "name": "Add meter reading",
+      "description": "Stores a reading of a location's own meter.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "location": { "name": "Location", "description": "The meter location (device)." },
+        "kind": {
+          "name": "Kind",
+          "description": "Start or end of a session, or a standalone reading."
+        },
+        "value_kwh": { "name": "Reading", "description": "Meter value in kWh." },
+        "session_id": {
+          "name": "Session",
+          "description": "Session id (default: the session that misses this reading)."
+        },
+        "datetime": {
+          "name": "Date and time",
+          "description": "When the meter was read (default: now)."
+        },
+        "note": { "name": "Note", "description": "Free text." },
+        "meter_swap": {
+          "name": "Meter swap",
+          "description": "The meter was replaced: allows a value below the previous one."
+        }
+      }
+    },
+    "edit_meter_reading": {
+      "name": "Edit meter reading",
+      "description": "Changes a stored reading.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "reading_id": { "name": "Reading", "description": "Reading id." },
+        "value_kwh": { "name": "Reading", "description": "Meter value in kWh." },
+        "datetime": {
+          "name": "Date and time",
+          "description": "When the meter was read (default: now)."
+        },
+        "note": { "name": "Note", "description": "Free text." },
+        "meter_swap": {
+          "name": "Meter swap",
+          "description": "The meter was replaced: allows a value below the previous one."
+        }
+      }
+    },
+    "delete_meter_reading": {
+      "name": "Delete meter reading",
+      "description": "Removes a stored reading.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "reading_id": { "name": "Reading", "description": "Reading id." }
+      }
+    },
+    "set_session_meter": {
+      "name": "Set session meter readings",
+      "description": "Sets the start and end readings of a session, or accepts a divergence.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "session_id": { "name": "Session", "description": "Session id." },
+        "start_reading": {
+          "name": "Start reading",
+          "description": "Meter value at the start, in kWh."
+        },
+        "end_reading": { "name": "End reading", "description": "Meter value at the end, in kWh." },
+        "accept": {
+          "name": "Accept",
+          "description": "Accept the difference between meter and car."
+        }
+      }
+    },
+    "export_meter_readings": {
+      "name": "Export meter readings",
+      "description": "Returns the sessions of a meter location in one month, with totals, and optionally a table as text.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "location": { "name": "Location", "description": "The meter location (device)." },
+        "month": { "name": "Month", "description": "YYYY-MM (default: this month)." },
+        "format": {
+          "name": "Format",
+          "description": "rows, tsv (spreadsheet / email) or markdown."
+        },
+        "decimal_separator": {
+          "name": "Decimal separator",
+          "description": "Default: comma for Portuguese, else point."
+        }
+      }
+    },
+    "add_session": {
+      "name": "Add session",
+      "description": "Stores one past charging session by hand. It does not change the live sensors and sends no notification.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "vehicle": { "name": "Vehicle", "description": "The vehicle that charged." },
+        "start": { "name": "Start", "description": "Start of the session (local time)." },
+        "end": { "name": "End", "description": "End of the session (local time); not in the future." },
+        "energy_kwh": { "name": "Energy", "description": "Energy charged, in kWh (more than 0)." },
+        "location": {
+          "name": "Location",
+          "description": "Location device, name or id; \"other\" or \"unknown\" (default); or a zone, mapped with today's zones."
+        },
+        "soc_start": { "name": "Start SoC", "description": "Battery level at the start, in %." },
+        "soc_end": { "name": "End SoC", "description": "Battery level at the end, in %." }
+      }
+    },
+    "import_sessions": {
+      "name": "Import sessions",
+      "description": "Import past sessions from the recorder history. Returns the sessions, the totals, the skipped rows, the overlaps with stored sessions and the gaps. A dry run stores nothing and sends no notification. A real import stores the new sessions (with today's price), skips the ones that overlap stored sessions, and sends one summary notification. Live sensors do not change.",
+      "fields": {
+        "config_entry_id": { "name": "Integration entry", "description": "The EV Charge and Monitoring entry." },
+        "vehicle": { "name": "Vehicle", "description": "The vehicle to import." },
+        "start": { "name": "Start date", "description": "First day to read (local date)." },
+        "end": { "name": "End date", "description": "Last day to read (local date). Cut at the first live session and at now." },
+        "periods": { "name": "Periods", "description": "Sources by time: a list of items with from, to, power_entity (required), status_entity, plug_entity, soc_entity, tracker_entity, charging_values, plug_connected, plug_disconnected, start_confirm_min, end_after_min. Entity ids are only read, never stored or returned." },
+        "dry_run": { "name": "Dry run", "description": "Only show what an import would give; store nothing. Set to false to store the new sessions." }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_vehicle": { "message": "The device is not a vehicle of this entry." },
+    "unknown_location": { "message": "Unknown location: {location}." },
+    "end_before_start": { "message": "The end date is before the start date." },
+    "reading_below_previous": {
+      "message": "The reading is below the previous one. Set \"Meter swap\" if the meter was replaced."
+    },
+    "negative_session_energy": {
+      "message": "The end reading is below the start reading of the session. Check both readings."
+    },
+    "no_session_to_complete": { "message": "No session misses this reading. Give a session id." },
+    "unknown_reading": { "message": "Unknown meter reading." },
+    "unknown_session": { "message": "Unknown session, or not at a meter location." },
+    "not_meter_location": { "message": "This location has no own meter." },
+    "no_value": { "message": "Type the meter reading first." },
+    "invalid_value": { "message": "The reading must be a number from 0 to 10 000 000 kWh." },
+    "reading_above_next": {
+      "message": "The reading is above the next one. Set \"Meter swap\" on the next reading if the meter was replaced."
+    },
+    "session_overlap": {
+      "message": "The session overlaps a session of this vehicle. Nothing was stored."
+    },
+    "soc_decrease": { "message": "The end SoC is below the start SoC." },
+    "session_in_future": { "message": "The end of the session is in the future." },
+    "history_not_available": { "message": "The recorder has no history for this start date. Oldest data: {oldest}." },
+    "period_overlap": { "message": "Two periods overlap." },
+    "import_in_progress": { "message": "An import is already running for this entry." },
+    "recorder_not_running": { "message": "The recorder is not running." },
+    "span_too_long": { "message": "The range is too long: at most {max_days} days per import." },
+    "no_range_before_live": { "message": "Nothing to import: no time is left in the range before the first live session or now." }
+  },
+  "selector": {
+    "meter_mode": {
+      "options": { "none": "No own meter", "manual": "Own meter, manual reading" }
+    }
+  },
+  "issues": {
+    "meter_divergent": {
+      "title": "Meter and car do not agree at {location}",
+      "description": "Session {session}: meter {meter} kWh, car {car} kWh ({diff} %). Fix the reading with the edit_meter_reading action, or accept it with set_session_meter."
+    }
+  }
+}

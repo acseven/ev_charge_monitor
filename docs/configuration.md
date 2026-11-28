@@ -1,0 +1,81 @@
+# Configuration
+
+Add the integration once (**Settings > Devices & services > Add integration > EV Charge and
+Monitoring**). Then add **tariffs**, **locations** and **vehicles** from the integration page.
+Each one can be changed later with **Reconfigure**.
+
+## Tariffs
+
+A simple tariff: one price per kWh, fixed (**Price**) or read from an entity (**Price entity**).
+The currency is the one set in Home Assistant.
+
+## Locations
+
+| Field | Meaning |
+| --- | --- |
+| Zone | A session belongs to the location whose zone contains the car when charging starts. |
+| Tariff | The tariff for sessions at this location. |
+| Meter | No own meter, or **Own meter, manual reading** (see below). |
+
+Sessions outside every location use **Price at other / public locations** (integration
+**Configure** options).
+
+### Own meter (manual reading)
+
+For a location with its own energy meter, the integration asks for the start and end readings of
+each session and checks them against the car energy.
+
+| Field | Meaning |
+| --- | --- |
+| Meter decimals | Decimals shown by the meter (default 1). |
+| Initial reading | The meter reading when you set it up. |
+| Phone for reading requests | A `notify.mobile_app_<device>` action. Empty: a persistent notification lists the sessions to complete. |
+| Cross-check limit (% and kWh) | Meter energy above the car energy by more than this is divergent (default 20 %). |
+| Remind after (hours) | One reminder when the end reading is still missing (default 12 h). |
+| Create a Repairs issue on divergence | Also raise a Repairs issue for a divergent session. |
+
+Readings can also be typed in the location's **Meter reading** box, then saved with **Register
+start reading** or **Register end reading**.
+
+## Vehicles
+
+Only **Charging power** is required. The other sensors make detection more robust.
+
+| Field | Meaning |
+| --- | --- |
+| Charging power | The car's charging power sensor (W or kW). |
+| Charging status | Optional. With **Status values that mean "charging"** (default `Charging`). |
+| Plug state | Optional. With the connected / disconnected values (default `Connected` / `Disconnected`). |
+| State of charge | Optional. Gives the SoC gained and the energy-vs-SoC check. |
+| Location tracker | Optional. Used only to find the zone when a session starts; coordinates are never stored. |
+| Usable battery capacity | For the energy-vs-SoC check (kWh). |
+
+### Advanced detection
+
+| Field | Default |
+| --- | --- |
+| Minimum charging power | 200 W |
+| Start after charging for | 1 min |
+| End after no charging for | 3 min |
+| Merge sessions closer than | 15 min |
+| Ignore sessions below | 0.2 kWh |
+
+Car sensors that update only about every 5 min: set **Start after charging for** and **End after
+no charging for** to 6 min. One stale or short value then does not start a session or send a
+"charging finished" alert.
+
+## Actions
+
+| Action | What it does |
+| --- | --- |
+| `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. |
+| `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
+| `add_session` | Stores one past session by hand. The live sensors do not change. |
+| `add_meter_reading` | Stores a reading of a location's own meter. |
+| `edit_meter_reading` | Changes a stored reading. |
+| `delete_meter_reading` | Removes a stored reading. |
+| `set_session_meter` | Sets the start and end readings of a session, or accepts a divergence. |
+| `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. |
+
+All actions are in the `ev_charge_monitor` domain. The fields are described in
+**Developer tools > Actions**.

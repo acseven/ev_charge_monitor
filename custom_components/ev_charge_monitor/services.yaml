@@ -1,0 +1,188 @@
+get_sessions:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: ev_charge_monitor
+    vehicle:
+      selector:
+        device:
+          integration: ev_charge_monitor
+    location:
+      example: "office"
+      selector:
+        text:
+          multiple: true
+    start:
+      selector:
+        date:
+    end:
+      selector:
+        date:
+    limit:
+      selector:
+        number:
+          min: 1
+          max: 10000
+          mode: box
+    include_imported:
+      default: true
+      selector:
+        boolean:
+
+add_meter_reading:
+  fields:
+    config_entry_id: &entry
+      required: true
+      selector:
+        config_entry:
+          integration: ev_charge_monitor
+    location: &meter_location
+      required: true
+      selector:
+        device:
+          integration: ev_charge_monitor
+    kind:
+      required: true
+      default: end
+      selector:
+        select:
+          options: [start, end, standalone]
+    value_kwh:
+      required: true
+      selector:
+        number:
+          min: 0
+          step: any
+          mode: box
+          unit_of_measurement: kWh
+    session_id: &text
+      selector:
+        text:
+    datetime: &datetime
+      selector:
+        datetime:
+    note: *text
+    meter_swap: &bool
+      selector:
+        boolean:
+
+edit_meter_reading:
+  fields:
+    config_entry_id: *entry
+    reading_id:
+      required: true
+      selector:
+        text:
+    value_kwh: &kwh_optional
+      selector:
+        number:
+          min: 0
+          step: any
+          mode: box
+          unit_of_measurement: kWh
+    datetime: *datetime
+    note: *text
+    meter_swap: *bool
+
+delete_meter_reading:
+  fields:
+    config_entry_id: *entry
+    reading_id:
+      required: true
+      selector:
+        text:
+
+set_session_meter:
+  fields:
+    config_entry_id: *entry
+    session_id:
+      required: true
+      selector:
+        text:
+    start_reading: *kwh_optional
+    end_reading: *kwh_optional
+    accept: *bool
+
+export_meter_readings:
+  fields:
+    config_entry_id: *entry
+    location: *meter_location
+    month:
+      example: "2026-11"
+      selector:
+        text:
+    format:
+      default: rows
+      selector:
+        select:
+          options: [rows, tsv, markdown]
+    decimal_separator:
+      selector:
+        select:
+          options: [".", ","]
+
+add_session:
+  fields:
+    config_entry_id: *entry
+    vehicle:
+      required: true
+      selector:
+        device:
+          integration: ev_charge_monitor
+    start:
+      required: true
+      selector:
+        datetime:
+    end:
+      required: true
+      selector:
+        datetime:
+    energy_kwh:
+      required: true
+      selector:
+        number:
+          min: 0.001
+          max: 1000
+          step: 0.001
+          unit_of_measurement: kWh
+          mode: box
+    location:
+      example: "office"
+      selector:
+        text:
+    soc_start: &soc
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: box
+    soc_end: *soc
+
+import_sessions:
+  fields:
+    config_entry_id: *entry
+    vehicle:
+      required: true
+      selector:
+        device:
+          integration: ev_charge_monitor
+    start:
+      required: true
+      selector:
+        date:
+    end:
+      required: true
+      selector:
+        date:
+    periods:
+      required: true
+      example: '[{"power_entity": "sensor.example_power", "status_entity": "sensor.example_status"}]'
+      selector:
+        object:
+    dry_run:
+      default: true
+      selector:
+        boolean:

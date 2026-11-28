@@ -1,0 +1,86 @@
+"""Constants for EV Charge and Monitoring."""
+
+from datetime import timedelta
+from decimal import Decimal
+from typing import Final
+
+DOMAIN: Final = "ev_charge_monitor"
+
+# Session detection defaults (see engine/detector.py).
+DEFAULT_CHARGING_STATUS_VALUES: Final = ("Charging",)
+DEFAULT_PLUG_CONNECTED_VALUES: Final = ("Connected",)
+DEFAULT_PLUG_DISCONNECTED_VALUES: Final = ("Disconnected",)
+DEFAULT_MIN_POWER_W: Final = Decimal(200)
+DEFAULT_START_CONFIRM: Final = timedelta(seconds=60)
+DEFAULT_END_AFTER: Final = timedelta(minutes=3)
+DEFAULT_MERGE_GAP: Final = timedelta(minutes=15)
+DEFAULT_MIN_SESSION_KWH: Final = Decimal("0.2")
+
+# Energy integration defaults (see engine/integrator.py).
+DEFAULT_MAX_GAP: Final = timedelta(minutes=10)
+DEFAULT_MAX_SUB_INTERVAL: Final = timedelta(seconds=60)
+
+# Battery defaults: 82 kWh gross, ~79 kWh usable (configurable per vehicle).
+DEFAULT_GROSS_CAPACITY_KWH: Final = Decimal(82)
+DEFAULT_USABLE_CAPACITY_KWH: Final = Decimal(79)
+
+# Portugal: VAT by region and electricity excise duty (IEC).
+VAT_PT_MAINLAND: Final = Decimal(23)
+VAT_PT_MADEIRA: Final = Decimal(22)
+VAT_PT_AZORES: Final = Decimal(18)
+DEFAULT_IEC_PER_KWH: Final = Decimal("0.001")
+
+DEFAULT_TIMEZONE: Final = "Europe/Lisbon"
+
+# Subentry types and implicit locations.
+SUBENTRY_VEHICLE: Final = "vehicle"
+SUBENTRY_LOCATION: Final = "location"
+SUBENTRY_TARIFF: Final = "tariff"
+LOCATION_OTHER: Final = "other"
+LOCATION_UNKNOWN: Final = "unknown"
+
+# Vehicle subentry data.
+CONF_POWER_ENTITY: Final = "power_entity"
+CONF_STATUS_ENTITY: Final = "status_entity"
+CONF_CHARGING_VALUES: Final = "charging_values"
+CONF_PLUG_ENTITY: Final = "plug_entity"
+CONF_PLUG_CONNECTED: Final = "plug_connected_values"
+CONF_PLUG_DISCONNECTED: Final = "plug_disconnected_values"
+CONF_SOC_ENTITY: Final = "soc_entity"
+CONF_TRACKER_ENTITY: Final = "tracker_entity"
+CONF_USABLE_CAPACITY: Final = "usable_capacity_kwh"
+CONF_ADVANCED: Final = "advanced"
+CONF_MIN_POWER_W: Final = "min_power_w"
+CONF_START_CONFIRM_MIN: Final = "start_confirm_min"
+CONF_END_AFTER_MIN: Final = "end_after_min"
+CONF_MERGE_GAP_MIN: Final = "merge_gap_min"
+CONF_MIN_SESSION_KWH: Final = "min_session_kwh"
+
+# Location subentry data.
+CONF_ZONE: Final = "zone"
+CONF_TARIFF: Final = "tariff"
+CONF_METER_MODE: Final = "meter_mode"
+CONF_METER: Final = "meter"  # form section of the meter options
+METER_NONE: Final = "none"
+METER_MANUAL: Final = "manual"
+CONF_METER_DECIMALS: Final = "meter_decimals"
+DEFAULT_METER_DECIMALS: Final = 1
+CONF_METER_INITIAL: Final = "meter_initial_kwh"
+CONF_NOTIFY_TARGET: Final = "notify_target"  # a notify.mobile_app_* service name (decision 2)
+CONF_CHECK_PCT: Final = "check_pct"
+DEFAULT_CHECK_PCT: Final = 20
+CONF_CHECK_ABS_KWH: Final = "check_abs_kwh"
+CONF_REMIND_AFTER_H: Final = "remind_after_h"
+DEFAULT_REMIND_AFTER_H: Final = 12
+CONF_REPAIRS: Final = "repairs_issue"
+
+# Tariff subentry data (MVP: simple tariff).
+CONF_PRICE: Final = "price_per_kwh"
+CONF_PRICE_ENTITY: Final = "price_entity"
+
+# Entry options.
+CONF_OTHER_PRICE: Final = "other_price_per_kwh"
+DEFAULT_OTHER_PRICE: Final = 0.45
+
+STORE_VERSION: Final = 1
+STORE_MINOR_VERSION: Final = 1

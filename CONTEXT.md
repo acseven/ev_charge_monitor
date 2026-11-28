@@ -1,0 +1,38 @@
+# CONTEXT: ubiquitous language
+
+Status: proposed in plan 01 (founder approval pending). Use these terms in code, docs, issues and
+UI copy. Portuguese UI terms in brackets.
+
+| Term | Meaning |
+|---|---|
+| **Vehicle** [Veículo] | A car that the integration monitors. One vehicle subentry, one device, one VehicleRuntime. |
+| **Location** [Local] | A place where the vehicle charges: a HA zone plus a tariff. One location subentry, one device. |
+| **Other location** [Outro / público] | The implicit location `other`: a session that starts outside all configured locations. |
+| **Unknown location** [Desconhecido] | `unknown`: the tracker was missing or unavailable at session start. |
+| **Tariff** [Tarifário] | Price rules for energy at a location. MVP: simple (one price, fixed or from an entity). |
+| **Session** [Sessão] | One charge: from detected start to detected end, with short pauses merged (merge gap). Has energy, cost, ΔSoC, location. |
+| **Sample** | One read of the car entities (power, status, plug, SoC) at one time. Input of the detector. |
+| **Detector** | Engine state machine that turns samples into session events: started, stopped, resumed, ended, discarded. |
+| **Car energy** [Carro kWh] | Session energy as the car reports it (integrated power, or SoC fallback). |
+| **Meter** [Contador] | A physical kWh meter at a location, read by hand. Location meter mode: `none` or `manual`. |
+| **Meter reading** [Leitura] | One value of the meter at one time: `start`, `end` or `standalone`. |
+| **Meter energy** [Contador kWh] | End reading − start reading of one session. |
+| **To complete** [Por completar] | A session at a meter location with a missing start or end reading. |
+| **Cross-check** [Verificação] | Comparison of meter energy with car energy, with thresholds (default 20 %). |
+| **Verified** [Verificada] | Cross-check result inside the thresholds. |
+| **Divergent** [Divergente] | Cross-check result outside the thresholds, or meter below car. |
+| **Accepted** [Aceite] | A divergent session that the user accepted as correct. |
+| **Losses** [Perdas] | (meter energy − car energy) / car energy. |
+| **Meter swap** [Troca de contador] | A reading lower than the previous one, accepted because the meter changed. |
+| **Source status** | Health of the car entities: `ok`, `no_power`, `no_status`, `no_tariff`. |
+| **Export** | `export_meter_readings`: rows for one location and month, returned as a response (rows, TSV or Markdown). No file, no email. |
+| **Copy** [Copiar] | Dashboard action that copies a table as TSV or Markdown. |
+
+## Privacy
+
+No VIN, plate, coordinates, IPs, hostnames, emails, personal names, real entity ids or zone
+names, local paths or tokens in code, fixtures, docs, tests, diagnostics or exports. Use the
+generic ids (`sensor.car_power`, `device_tracker.car`, `zone.office`,
+`notify.mobile_app_<device>`). A **Location** stores a zone id; a **Session** stores a location
+id, never coordinates. `tests/test_privacy.py` and the `privacy` CI workflow enforce this
+(patterns in `scripts/privacy_scan.py`).

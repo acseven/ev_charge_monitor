@@ -1,0 +1,31 @@
+[project]
+name = "ev-charge-monitor"
+version = "0.0.1"
+description = "Home Assistant custom integration: EV charging sessions, energy and cost from car sensors."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.14.2"  # same as homeassistant 2026.11
+dependencies = []
+
+[dependency-groups]
+# Test-only. Not installed by default; the gate passes it with --with (see README, Dependencies).
+test = ["pytest-homeassistant==2026.11.1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "custom_components/ev_charge_monitor"]
+addopts = "-ra"
+asyncio_mode = "auto"  # HA test harness (pytest-asyncio)
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PT", "DTZ", "C4", "PIE", "RET"]
+
+# × and → are intentional in docs/comments.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["DTZ001"]

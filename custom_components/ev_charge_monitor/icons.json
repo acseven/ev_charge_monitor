@@ -1,0 +1,44 @@
+{
+  "entity": {
+    "sensor": {
+      "session_energy": { "default": "mdi:ev-station" },
+      "session_cost": { "default": "mdi:cash" },
+      "session_duration": { "default": "mdi:timer-outline" },
+      "session_soc_gained": { "default": "mdi:battery-plus" },
+      "total_energy": { "default": "mdi:lightning-bolt" },
+      "total_cost": { "default": "mdi:cash-multiple" },
+      "month_energy": { "default": "mdi:calendar-month" },
+      "month_cost": { "default": "mdi:calendar-month" },
+      "last_session_end": { "default": "mdi:clock-end" },
+      "source_status": { "default": "mdi:check-network-outline" },
+      "soc_energy_deviation": { "default": "mdi:scale-unbalanced" },
+      "location_month_energy": { "default": "mdi:calendar-month" },
+      "location_month_cost": { "default": "mdi:calendar-month" },
+      "location_month_sessions": { "default": "mdi:counter" },
+      "meter_month_energy": { "default": "mdi:meter-electric" },
+      "meter_month_losses": { "default": "mdi:transmission-tower-off" },
+      "meter_divergent": { "default": "mdi:alert-circle-outline" },
+      "meter_to_complete": { "default": "mdi:clipboard-text-clock-outline" }
+    },
+    "event": {
+      "session": { "default": "mdi:car-electric" }
+    },
+    "number": {
+      "meter_reading": { "default": "mdi:meter-electric-outline" }
+    },
+    "button": {
+      "meter_register_start": { "default": "mdi:ray-start" },
+      "meter_register_end": { "default": "mdi:ray-end" }
+    }
+  },
+  "services": {
+    "get_sessions": { "service": "mdi:table-search" },
+    "add_meter_reading": { "service": "mdi:meter-electric" },
+    "edit_meter_reading": { "service": "mdi:pencil" },
+    "delete_meter_reading": { "service": "mdi:delete" },
+    "set_session_meter": { "service": "mdi:counter" },
+    "export_meter_readings": { "service": "mdi:table-arrow-right" },
+    "add_session": { "service": "mdi:ev-station" },
+    "import_sessions": { "service": "mdi:database-import" }
+  }
+}

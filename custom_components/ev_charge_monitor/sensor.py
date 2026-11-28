@@ -1,0 +1,357 @@
+"""Vehicle sensors (plan 01, section 2.1). Totals are recomputed from the session history."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    PERCENTAGE,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    EntityCategory,
+    UnitOfEnergy,
+    UnitOfTime,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
+
+from .const import CONF_POWER_ENTITY, CONF_STATUS_ENTITY, LOCATION_UNKNOWN, SUBENTRY_LOCATION
+from .engine.meter import month_summary
+from .engine.models import hours_between, to_utc
+from .entity import EvLocationEntity, EvVehicleEntity
+from .meter import MeterLocation
+from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime, month_start
+
+SOURCE_STATES = ["ok", "no_power", "no_status", "no_tariff"]
+
+
+def _session_minutes(v: VehicleRuntime) -> Decimal | None:
+    s = v.shown()
+    if s is None:
+        return None
+    return hours_between(s.start, s.end or dt_util.utcnow()) * 60
+
+
+def _source_status(v: VehicleRuntime) -> str:
+    def bad(key: str) -> bool:
+        state = v.hass.states.get(v.data.get(key, ""))
+        return state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+
+    if bad(CONF_POWER_ENTITY):
+        return "no_power"
+    if v.data.get(CONF_STATUS_ENTITY) and bad(CONF_STATUS_ENTITY):
+        return "no_status"
+    s = v.shown()
+    if s is not None and s.location_id != LOCATION_UNKNOWN and s.cost is None:
+        return "no_tariff"
+    return "ok"
+
+
+def _last_end(v: VehicleRuntime) -> datetime | None:
+    history = v.history()
+    return history[-1].session.end if history else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class EvSensorDescription(SensorEntityDescription):
+    """Sensor with value and last_reset read from the VehicleRuntime."""
+
+    value_fn: Callable[[VehicleRuntime], Any]
+    last_reset_fn: Callable[[VehicleRuntime], datetime | None] | None = None
+    monetary: bool = False
+
+
+def _shown(attr: Callable[[Any], Any]) -> Callable[[VehicleRuntime], Any]:
+    return lambda v: None if (s := v.shown()) is None else attr(s)
+
+
+def _session_start(v: VehicleRuntime) -> datetime | None:
+    return None if (s := v.shown()) is None else s.start
+
+
+def _month(v: VehicleRuntime) -> datetime:
+    return month_start(dt_util.utcnow())
+
+
+SENSORS: tuple[EvSensorDescription, ...] = (
+    EvSensorDescription(
+        key="session_energy",
+        translation_key="session_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=_shown(lambda s: s.energy_kwh),
+        last_reset_fn=_session_start,
+    ),
+    EvSensorDescription(
+        key="session_cost",
+        translation_key="session_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=2,
+        monetary=True,
+        value_fn=_shown(lambda s: None if s.cost is None else s.cost.total),
+        last_reset_fn=_session_start,
+    ),
+    EvSensorDescription(
+        key="session_duration",
+        translation_key="session_duration",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
+        value_fn=_session_minutes,
+    ),
+    EvSensorDescription(
+        key="session_soc_gained",
+        translation_key="session_soc_gained",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        value_fn=_shown(lambda s: s.soc_gained),
+    ),
+    EvSensorDescription(
+        key="total_energy",
+        translation_key="total_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=lambda v: v.totals()[0],
+    ),
+    EvSensorDescription(
+        key="total_cost",
+        translation_key="total_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=2,
+        monetary=True,
+        value_fn=lambda v: v.totals()[1],
+    ),
+    EvSensorDescription(
+        key="month_energy",
+        translation_key="month_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=lambda v: v.totals(_month(v))[0],
+        last_reset_fn=_month,
+    ),
+    EvSensorDescription(
+        key="month_cost",
+        translation_key="month_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=2,
+        monetary=True,
+        value_fn=lambda v: v.totals(_month(v))[1],
+        last_reset_fn=_month,
+    ),
+    EvSensorDescription(
+        key="last_session_end",
+        translation_key="last_session_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_last_end,
+    ),
+    EvSensorDescription(
+        key="source_status",
+        translation_key="source_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=SOURCE_STATES,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_source_status,
+    ),
+    EvSensorDescription(
+        key="soc_energy_deviation",
+        translation_key="soc_energy_deviation",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda v: None if not (h := v.history()) else h[-1].session.soc_diff_pct,
+    ),
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class EvLocationSensorDescription(SensorEntityDescription):
+    """Location sensor; ``value_fn(runtime, location_id, meter)``."""
+
+    value_fn: Callable[[EvRuntime, str, MeterLocation | None], Any]
+    attrs_fn: Callable[[MeterLocation], dict[str, Any]] | None = None
+    monetary: bool = False
+    meter_only: bool = False
+
+
+def _month_sessions(runtime: EvRuntime, location_id: str) -> list[Any]:
+    since = to_utc(month_start(dt_util.utcnow()))
+    return runtime.store.query(location_ids={location_id}, start=since, live_only=True)
+
+
+def _meter_month(key: str) -> Callable[[EvRuntime, str, MeterLocation | None], Any]:
+    def value(runtime: EvRuntime, location_id: str, meter: MeterLocation | None) -> Any:
+        assert meter is not None
+        rows = meter.rows(start=to_utc(month_start(dt_util.utcnow())), live_only=True)
+        return month_summary(rows)[key]
+
+    return value
+
+
+LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
+    EvLocationSensorDescription(
+        key="location_month_energy",
+        translation_key="location_month_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=lambda r, lid, m: sum(
+            (x.session.energy_kwh for x in _month_sessions(r, lid)), Decimal(0)
+        ),
+    ),
+    EvLocationSensorDescription(
+        key="location_month_cost",
+        translation_key="location_month_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=2,
+        monetary=True,
+        value_fn=lambda r, lid, m: sum(
+            (x.session.cost.total for x in _month_sessions(r, lid) if x.session.cost), Decimal(0)
+        ),
+    ),
+    EvLocationSensorDescription(
+        key="location_month_sessions",
+        translation_key="location_month_sessions",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda r, lid, m: len(_month_sessions(r, lid)),
+    ),
+    EvLocationSensorDescription(
+        key="meter_month_energy",
+        translation_key="meter_month_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        meter_only=True,
+        value_fn=_meter_month("meter_kwh"),
+    ),
+    EvLocationSensorDescription(
+        key="meter_month_losses",
+        translation_key="meter_month_losses",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=1,
+        meter_only=True,
+        value_fn=_meter_month("losses_pct"),
+    ),
+    EvLocationSensorDescription(
+        key="meter_divergent",
+        translation_key="meter_divergent",
+        state_class=SensorStateClass.MEASUREMENT,
+        meter_only=True,
+        value_fn=_meter_month("divergent"),
+    ),
+    EvLocationSensorDescription(
+        key="meter_to_complete",
+        translation_key="meter_to_complete",
+        meter_only=True,
+        value_fn=lambda r, lid, m: len(m.to_complete()) if m else None,
+        attrs_fn=lambda m: {"session_ids": [x.session.session_id for x in m.to_complete()]},
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: EvConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    """Vehicle and location sensors."""
+    runtime = entry.runtime_data
+    for sid, vehicle in runtime.vehicles.items():
+        async_add_entities(
+            [EvSensor(vehicle, d) for d in SENSORS], config_subentry_id=sid
+        )
+    for sid in runtime.subentries(SUBENTRY_LOCATION):
+        meter = runtime.meters.get(sid)
+        async_add_entities(
+            [
+                EvLocationSensor(runtime, sid, d)
+                for d in LOCATION_SENSORS
+                if meter is not None or not d.meter_only
+            ],
+            config_subentry_id=sid,
+        )
+
+
+class EvLocationSensor(EvLocationEntity, SensorEntity):
+    """Month totals of a location; meter totals for meter locations."""
+
+    entity_description: EvLocationSensorDescription
+    _unrecorded_attributes = frozenset({"session_ids"})
+
+    @property
+    def native_value(self) -> Any:
+        """Current value."""
+        return self.entity_description.value_fn(self.runtime, self.location_id, self.meter)
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Currency for money, else the description's unit."""
+        if self.entity_description.monetary:
+            return self.hass.config.currency
+        return self.entity_description.native_unit_of_measurement
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the month for ``total`` sensors."""
+        if self.entity_description.state_class is SensorStateClass.TOTAL:
+            return month_start(dt_util.utcnow())
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Ids of the sessions to complete."""
+        fn = self.entity_description.attrs_fn
+        return None if fn is None or self.meter is None else fn(self.meter)
+
+
+class EvSensor(EvVehicleEntity, SensorEntity):
+    """Value computed by the description from the VehicleRuntime."""
+
+    entity_description: EvSensorDescription
+    _floor: Decimal | None = None  # total_increasing never reports less in one run
+
+    @property
+    def native_value(self) -> Any:
+        """Current value."""
+        value = self.entity_description.value_fn(self.vehicle)
+        if self.entity_description.state_class is SensorStateClass.TOTAL_INCREASING:
+            self._floor = value if self._floor is None else max(self._floor, value)
+            return self._floor
+        return value
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Currency for money, else the description's unit."""
+        if self.entity_description.monetary:
+            return self.hass.config.currency
+        return self.entity_description.native_unit_of_measurement
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the session / month for ``total`` sensors."""
+        fn = self.entity_description.last_reset_fn
+        return None if fn is None else fn(self.vehicle)
