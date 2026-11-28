@@ -354,7 +354,7 @@
         "end": { "name": "End", "description": "End of the period (not included)." },
         "window_min": {
           "name": "Window",
-          "description": "Minutes between the reading and the session start (before) or end (after)."
+          "description": "Minutes between the reading and the session start (before or after) or end (after)."
         },
         "dry_run": { "name": "Dry run", "description": "Return the links without storing them." }
       }

@@ -201,3 +201,29 @@ async def test_match_edges(hass: HomeAssistant, zone) -> None:
 
     out = await _call(hass, "match_meter_readings", **base, start=b + 4 * D, end=b + 5 * D)
     assert [(i["reading_id"], i["session_id"]) for i in out["linked"]] == [(r_e, s_e)]
+
+
+async def test_match_start_window_both_directions(hass: HomeAssistant, zone) -> None:
+    """A start photo links up to the window before or after the start; the bounds are inclusive."""
+    entry = await _setup(hass, zone)
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 20 * D
+    store = entry.runtime_data.store
+    expect = {}
+    for day, offset, links in [
+        (0, -60, True),  # photo 60 min before the charge starts
+        (1, 60, True),  # photo 60 min after the start
+        (2, -120, True),  # start = ts + window
+        (3, 120, True),  # start = ts - window
+        (4, -121, False),
+        (5, 121, False),
+    ]:
+        sid = _session(store, b + day * D, 5, 1)  # 5 h: the end is never a candidate
+        rid = _reading(store, f"{1100 + 10 * day}.0", b + day * D + offset * M)
+        expect[rid] = sid if links else None
+    base = {"config_entry_id": entry.entry_id, "location": _device(hass, entry)}
+
+    out = await _call(hass, "match_meter_readings", **base, start=b - D, end=b + 6 * D)
+    got = {i["reading_id"]: i["session_id"] for i in out["linked"]}
+    got |= {i["reading_id"]: None for i in out["not_linked"] if i["reason"] == "no_candidate"}
+    assert got == expect
+    assert {i["kind"] for i in out["linked"]} == {"start"}
