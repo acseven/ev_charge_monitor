@@ -39,8 +39,19 @@ each session and checks them against the car energy.
 | Initial reading | The meter reading when you set it up. |
 | Phone for reading requests | A `notify.mobile_app_<device>` action. Empty: a persistent notification lists the sessions to complete. |
 | Cross-check limit (% and kWh) | Meter energy above the car energy by more than this is divergent (default 20 %). |
+| Allowed meter below car (%) | Meter energy below the car energy by more than this, or by more than one meter step, is divergent (default 0 %: one meter step only; at most 50 %). |
 | Remind after (hours) | One reminder when the end reading is still missing (default 12 h). |
 | Create a Repairs issue on divergence | Also raise a Repairs issue for a divergent session. |
+
+At each start of the integration, and so after each change to the meter decimals, the
+cross-check limits or the allowed meter below car, the marks of the location's sessions are
+checked again with the current values:
+
+- A session that is now inside the limits becomes verified; one that is now outside them
+  becomes divergent.
+- A session that you accepted stays accepted.
+- No phone notification is sent. But a live session that becomes divergent gets a Repairs issue
+  when **Create a Repairs issue on divergence** is on. Imported and manual sessions never get one.
 
 Readings can also be typed in the location's **Meter reading** box, then saved with **Register
 start reading** or **Register end reading**.

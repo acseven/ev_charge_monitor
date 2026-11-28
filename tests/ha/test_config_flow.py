@@ -11,7 +11,7 @@ from pytest_homeassistant.common import async_mock_service
 
 from custom_components.ev_charge_monitor.const import DOMAIN
 
-from .conftest import POWER, TARIFF_ID, VEHICLE_ID
+from .conftest import LOCATION_ID, POWER, TARIFF_ID, VEHICLE_ID
 
 
 async def test_user_flow_single_entry(hass: HomeAssistant) -> None:
@@ -131,3 +131,13 @@ async def test_start_confirm_wired(hass: HomeAssistant, entry) -> None:
     await hass.async_block_till_done()
     config = entry.runtime_data.vehicles[VEHICLE_ID].detector.config
     assert (config.start_confirm, config.end_after) == (timedelta(minutes=6),) * 2
+
+
+async def test_reconfigure_location_prefills_below_pct(hass: HomeAssistant, entry) -> None:
+    """A location saved before the "below" option: the form shows 0 %, its default."""
+    assert "meter" not in entry.subentries[LOCATION_ID].data
+    result = await entry.start_subentry_reconfigure_flow(hass, LOCATION_ID)
+    meter = next(k for k in result["data_schema"].schema if k == "meter")
+    fields = result["data_schema"].schema[meter].schema.schema
+    below = next(k for k in fields if k == "check_below_pct")
+    assert below.description == {"suggested_value": 0}

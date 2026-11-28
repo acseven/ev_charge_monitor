@@ -22,6 +22,7 @@ from .const import (
     CONF_ADVANCED,
     CONF_CHARGING_VALUES,
     CONF_CHECK_ABS_KWH,
+    CONF_CHECK_BELOW_PCT,
     CONF_CHECK_PCT,
     CONF_END_AFTER_MIN,
     CONF_MERGE_GAP_MIN,
@@ -49,6 +50,7 @@ from .const import (
     CONF_USABLE_CAPACITY,
     CONF_ZONE,
     DEFAULT_CHARGING_STATUS_VALUES,
+    DEFAULT_CHECK_BELOW_PCT,
     DEFAULT_CHECK_PCT,
     DEFAULT_END_AFTER,
     DEFAULT_MERGE_GAP,
@@ -131,6 +133,10 @@ class _SubentryFlow(ConfigSubentryFlow):
     def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
         return {}
 
+    def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Reconfigure pre-fill from the stored data (a hook for keys added later)."""
+        return data
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Add."""
         errors: dict[str, str] = {}
@@ -157,7 +163,7 @@ class _SubentryFlow(ConfigSubentryFlow):
                 data=user_input,
                 reason="reconfigure_successful",  # our strings, not HA's common one
             )
-        values = user_input or {CONF_NAME: subentry.title, **subentry.data}
+        values = user_input or {CONF_NAME: subentry.title, **self._stored(dict(subentry.data))}
         schema = self.add_suggested_values_to_schema(self._schema(), values)
         return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=errors)
 
@@ -218,10 +224,16 @@ class LocationFlow(_SubentryFlow):
             CONF_METER: {
                 CONF_METER_DECIMALS: DEFAULT_METER_DECIMALS,
                 CONF_CHECK_PCT: DEFAULT_CHECK_PCT,
+                CONF_CHECK_BELOW_PCT: DEFAULT_CHECK_BELOW_PCT,
                 CONF_REMIND_AFTER_H: DEFAULT_REMIND_AFTER_H,
                 CONF_REPAIRS: False,
             },
         }
+
+    def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
+        # Locations saved before the "below" option: pre-fill its default (0 %).
+        meter = {CONF_CHECK_BELOW_PCT: DEFAULT_CHECK_BELOW_PCT, **data.get(CONF_METER, {})}
+        return data | {CONF_METER: meter}
 
     def _schema(self) -> vol.Schema:
         tariffs = [
@@ -253,6 +265,15 @@ class LocationFlow(_SubentryFlow):
                             ),
                             vol.Optional(CONF_CHECK_PCT): _number(1, "%"),
                             vol.Optional(CONF_CHECK_ABS_KWH): _number("any", "kWh"),
+                            vol.Optional(CONF_CHECK_BELOW_PCT): sel.NumberSelector(
+                                sel.NumberSelectorConfig(
+                                    min=0,
+                                    max=50,  # above 50 % the check means nothing
+                                    step=0.1,
+                                    mode=sel.NumberSelectorMode.BOX,
+                                    unit_of_measurement="%",
+                                )
+                            ),
                             vol.Optional(CONF_REMIND_AFTER_H): _number(1, "h", 1),
                             vol.Optional(CONF_REPAIRS): sel.BooleanSelector(),
                         }
