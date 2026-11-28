@@ -35,7 +35,7 @@ from .importer import (
     read_history,
     replay,
 )
-from .meter import MeterLocation
+from .meter import MeterLocation, check_dict
 from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
 from .store import StoredSession
 
@@ -259,15 +259,7 @@ def _ts(call: ServiceCall) -> datetime | None:
 
 
 def _check(meter: MeterLocation, session_id: str | None) -> dict[str, Any] | None:
-    result = meter.check(session_id) if session_id else None
-    if result is None:
-        return None
-    pct = result.diff_pct
-    return {
-        "status": result.status.value,
-        "diff_kwh": float(round(result.diff_kwh, 3)),
-        "diff_pct": None if pct is None else float(round(pct, 1)),
-    }
+    return check_dict(meter.check(session_id) if session_id else None)
 
 
 async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
