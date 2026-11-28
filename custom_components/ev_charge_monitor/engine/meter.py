@@ -1,6 +1,6 @@
 """Meter readings at a location: suggestions, validation, cross-check, month summary, export.
 
-Pure Python (no Home Assistant). See docs/plans/01, section 5, and CONTEXT.md (Meter, Cross-check).
+Pure Python (no Home Assistant). See CONTEXT.md (Meter, Cross-check).
 """
 
 from __future__ import annotations

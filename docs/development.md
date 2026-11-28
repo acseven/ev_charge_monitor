@@ -1,8 +1,7 @@
 # Development
 
 The engine (`custom_components/ev_charge_monitor/engine/`) is pure Python with no Home
-Assistant imports. The HA layer is tested with the official test harness. Design notes and
-plan variances are in [DEV-NOTES.md](DEV-NOTES.md); plans are in [plans/](plans/).
+Assistant imports. The HA layer is tested with the official test harness.
 
 ## Test gate
 

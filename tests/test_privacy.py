@@ -127,10 +127,9 @@ def test_commit_messages_range_and_fallback() -> None:
     """
     if _git("rev-parse", "--is-shallow-repository").strip() == "true":
         pytest.skip("shallow clone: the history is incomplete")
-    head, *parents = _git("rev-list", "--parents", "--no-merges", "-1", "HEAD").split()
-    if not parents:
-        pytest.skip("root commit: no range to test")
-    parent = parents[0]
+    head = _git("rev-list", "--no-merges", "-1", "HEAD").strip()
+    parents = _git("rev-list", "--parents", "-1", head).split()[1:]
+    parent = parents[0] if parents else "0" * 40  # a root commit has no parent
     assert commit_messages(parent, head) == _git("log", "--format=%B", "-1", head)
     full = _git("log", "--format=%B", head)
     assert commit_messages("0" * 40, head) == full

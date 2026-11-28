@@ -1,7 +1,6 @@
 # CONTEXT: ubiquitous language
 
-Status: proposed in plan 01 (founder approval pending). Use these terms in code, docs, issues and
-UI copy. Portuguese UI terms in brackets.
+Use these terms in code, docs, issues and UI copy. Portuguese UI terms in brackets.
 
 | Term | Meaning |
 |---|---|
