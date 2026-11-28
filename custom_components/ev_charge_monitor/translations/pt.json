@@ -367,7 +367,7 @@
         "end": { "name": "Fim", "description": "Fim do período (não incluído)." },
         "window_min": {
           "name": "Janela",
-          "description": "Minutos entre a leitura e o início (antes) ou o fim (depois) da sessão."
+          "description": "Minutos entre a leitura e o início (antes ou depois) ou o fim (depois) da sessão."
         },
         "dry_run": {
           "name": "Simulação",

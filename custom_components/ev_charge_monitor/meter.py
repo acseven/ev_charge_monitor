@@ -63,7 +63,7 @@ ACTION_PREFIX = "EVCM_"
 TO_COMPLETE = "to_complete"
 ISSUE_PREFIX = "meter_divergent_"
 TAG_MAX_AGE = timedelta(days=30)
-MATCH_SLACK = timedelta(minutes=15)  # a photo a little before the end / after the start
+MATCH_SLACK = timedelta(minutes=15)  # an end photo a little before the end
 _NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 
 # ponytail: notification texts in code (en + pt); move to translations if more languages come.
@@ -401,7 +401,7 @@ class MeterLocation:
     ) -> dict[str, Any]:
         """Link standalone readings in ``[start, end)`` to the one session near them (8.2).
 
-        Start candidate: session start in ``[ts - window, ts + 15 min]``; end candidate: session
+        Start candidate: session start in ``[ts - window, ts + window]``; end candidate: session
         end in ``[ts - 15 min, ts + window]``. A link needs exactly one candidate, no reading of
         that kind on the session, and no other reading of the call on the same candidate.
         A session that is both a start and an end candidate counts once, as the nearer one.
@@ -430,7 +430,7 @@ class MeterLocation:
             for s in done:
                 a, b = to_utc(s.start), to_utc(s.end or s.start)
                 kinds = []
-                if ts - window <= a <= ts + MATCH_SLACK:
+                if ts - window <= a <= ts + window:
                     kinds.append((abs(ts - a), ReadingKind.START))
                 if ts - MATCH_SLACK <= b <= ts + window:
                     kinds.append((abs(ts - b), ReadingKind.END))
