@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.ev_charge_monitor.engine.meter import MeterMark, ReadingKind
 from custom_components.ev_charge_monitor.runtime import month_start
 
-from .conftest import LOCATION_ID, VEHICLE_ID, advance, make_entry, set_car
+from .conftest import LOCATION_ID, POWER, VEHICLE_ID, advance, make_entry, set_car
 from .test_add_session import _add, _month
 from .test_add_session import _setup as _add_setup
 from .test_match import _reading, _session
@@ -73,13 +73,12 @@ async def test_live_charge_counts_without_jump_or_double_count(
     assert _month(hass)[2] == 1
 
 
-async def test_meter_month_counts_imported_sessions(hass: HomeAssistant, zone) -> None:
+async def test_meter_month_counts_imported_sessions(hass: HomeAssistant, zone, freezer) -> None:
     """Linked readings of an imported session count in the meter energy and divergent count."""
+    freezer.move_to("2026-11-20 12:00:00+00:00")  # not the first hours of a month
     entry = await _meter_setup(hass, zone)
     store = entry.runtime_data.store
     b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 2 * H
-    if b < month_start(dt_util.utcnow()):
-        b = month_start(dt_util.utcnow()) + H
     sid = _session(store, b, 1, 5)  # the car 5 kWh, the meter 10 kWh: divergent
     _reading(store, "1000.0", b, ReadingKind.START, sid)
     _reading(store, "1010.0", b + H, ReadingKind.END, sid)
@@ -89,3 +88,20 @@ async def test_meter_month_counts_imported_sessions(hass: HomeAssistant, zone) -
     assert float(_state(hass, "sensor", "meter_month_energy").state) == pytest.approx(10)
     assert _state(hass, "sensor", "meter_divergent").state == "1"
     assert _month(hass)[::2] == pytest.approx((5, 1))
+
+
+async def test_live_refresh_is_throttled(hass: HomeAssistant, zone, freezer) -> None:
+    """Many car updates in a short time: the location entities update once per 30 s."""
+    entry = make_entry()
+    await _add_setup(hass, freezer, entry)
+    runtime = entry.runtime_data
+    set_car(hass, power=7000, status="Charging", soc=50)
+    await advance(hass, freezer, 5)
+    notified = []
+    runtime.async_notify = lambda: notified.append(dt_util.utcnow())
+    start = dt_util.utcnow()  # the last notify: the tick of this minute
+    for i in range(40):  # 40 power changes, 2 s apart
+        freezer.tick(timedelta(seconds=2))
+        hass.states.async_set(POWER, str(7000 + i), {"unit_of_measurement": "W"})
+        await hass.async_block_till_done()
+    assert notified == [start + timedelta(seconds=30), start + timedelta(seconds=60)]

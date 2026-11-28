@@ -463,7 +463,8 @@ async def _add_session(call: ServiceCall) -> ServiceResponse:
     if session.cost is not None:
         session.flags.add(SessionFlag.PRICE_TODAY)
     rec = StoredSession(vehicle_id, session, price, hours=session_hours(session))  # even spread
-    # Not via VehicleRuntime._finish: no listeners, no meter requests, no notify (section 7).
+    # Not via VehicleRuntime._finish: no vehicle listeners, no meter requests, no push
+    # (section 7); only the location entities update (month totals).
     await runtime.store.async_add_session_now(rec)
     backfill.async_write(runtime)
     runtime.async_notify()  # location month totals count manual sessions

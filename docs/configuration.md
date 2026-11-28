@@ -24,7 +24,9 @@ The location sensors for this month (energy, cost, sessions, and the meter energ
 divergent count) include all sessions of the month: live, imported and manual, and a charge in
 progress once it is above the minimum session energy. An import, a manual session or a delete
 changes them at once. In the Energy dashboard, use the location external statistic **or** the
-location **Energy this month** sensor, not both.
+location **Energy this month** sensor, not both. A charge that spans midnight at the end of a
+month counts in the month in which it started: the location month sensors stop counting it at
+the rollover, and the export and the statistics put all of it in the old month.
 
 ### Own meter (manual reading)
 

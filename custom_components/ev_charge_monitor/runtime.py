@@ -80,6 +80,7 @@ type EvConfigEntry = ConfigEntry[EvRuntime]
 type Listener = Callable[[DetectorEvent | None], None]
 
 TICK = timedelta(seconds=60)
+LOCATION_REFRESH = timedelta(seconds=30)  # location month totals during a live session
 _BAD_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 _LOGGER = logging.getLogger(__name__)
@@ -222,6 +223,7 @@ class VehicleRuntime:
         # session sensors' last_reset never moves back (recorder would double count).
         discarded = saved.get("discarded") if saved else None
         self._discarded: Session | None = Session.from_dict(discarded) if discarded else None
+        self._location_refreshed: datetime | None = None
         self._listeners: list[Listener] = []
 
     # ------------------------------------------------------------------ wiring
@@ -316,8 +318,12 @@ class VehicleRuntime:
             for listener in list(self._listeners):
                 listener(event)
         if self.live() is not None:
-            # Location month totals follow the charge; at most once per vehicle update.
-            self.runtime.async_notify()
+            # Location month totals follow the charge, at most every LOCATION_REFRESH: each
+            # meter sensor scans its rows. The end of the session notifies at once (ENDED).
+            now, last = dt_util.utcnow(), self._location_refreshed
+            if last is None or now - last >= LOCATION_REFRESH:
+                self._location_refreshed = now
+                self.runtime.async_notify()
 
     async def _async_save(self, ended: list[StoredSession]) -> None:
         """Save now; then the statistics rows of the ended sessions (never before the save)."""
