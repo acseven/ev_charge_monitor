@@ -28,7 +28,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_POWER_ENTITY, CONF_STATUS_ENTITY, LOCATION_UNKNOWN, SUBENTRY_LOCATION
 from .engine.meter import month_summary
-from .engine.models import hours_between, to_utc
+from .engine.models import Session, hours_between, to_utc
 from .entity import EvLocationEntity, EvVehicleEntity
 from .meter import MeterLocation
 from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime, month_start
@@ -196,15 +196,18 @@ class EvLocationSensorDescription(SensorEntityDescription):
     meter_only: bool = False
 
 
-def _month_sessions(runtime: EvRuntime, location_id: str) -> list[Any]:
+def _month_sessions(runtime: EvRuntime, location_id: str) -> list[Session]:
+    """All sessions of this month at the location: live, imported, manual, and in progress."""
     since = to_utc(month_start(dt_util.utcnow()))
-    return runtime.store.query(location_ids={location_id}, start=since, live_only=True)
+    stored = runtime.store.query(location_ids={location_id}, start=since)
+    live = [s for s in runtime.live_at(location_id) if to_utc(s.start) >= since]
+    return [r.session for r in stored] + live
 
 
 def _meter_month(key: str) -> Callable[[EvRuntime, str, MeterLocation | None], Any]:
     def value(runtime: EvRuntime, location_id: str, meter: MeterLocation | None) -> Any:
         assert meter is not None
-        rows = meter.rows(start=to_utc(month_start(dt_util.utcnow())), live_only=True)
+        rows = meter.rows(start=to_utc(month_start(dt_util.utcnow())))
         return month_summary(rows)[key]
 
     return value
@@ -219,7 +222,7 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
         value_fn=lambda r, lid, m: sum(
-            (x.session.energy_kwh for x in _month_sessions(r, lid)), Decimal(0)
+            (s.energy_kwh for s in _month_sessions(r, lid)), Decimal(0)
         ),
     ),
     EvLocationSensorDescription(
@@ -230,7 +233,7 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         suggested_display_precision=2,
         monetary=True,
         value_fn=lambda r, lid, m: sum(
-            (x.session.cost.total for x in _month_sessions(r, lid) if x.session.cost), Decimal(0)
+            (s.cost.total for s in _month_sessions(r, lid) if s.cost), Decimal(0)
         ),
     ),
     EvLocationSensorDescription(
