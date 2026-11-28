@@ -94,12 +94,14 @@
                 "notify_target": "Phone for reading requests",
                 "check_pct": "Cross-check limit (%)",
                 "check_abs_kwh": "Cross-check limit (kWh)",
+                "check_below_pct": "Allowed meter below car (%)",
                 "remind_after_h": "Remind after (hours)",
                 "repairs_issue": "Create a Repairs issue on divergence"
               },
               "data_description": {
                 "notify_target": "A mobile_app notify action. Empty: a persistent notification lists the sessions to complete.",
-                "check_pct": "Meter energy above the car energy by more than this is divergent."
+                "check_pct": "Meter energy above the car energy by more than this is divergent.",
+                "check_below_pct": "Meter energy below the car energy by more than this (or one meter step) is divergent. 0: only one meter step."
               }
             }
           }
@@ -117,12 +119,14 @@
                 "notify_target": "Phone for reading requests",
                 "check_pct": "Cross-check limit (%)",
                 "check_abs_kwh": "Cross-check limit (kWh)",
+                "check_below_pct": "Allowed meter below car (%)",
                 "remind_after_h": "Remind after (hours)",
                 "repairs_issue": "Create a Repairs issue on divergence"
               },
               "data_description": {
                 "notify_target": "A mobile_app notify action. Empty: a persistent notification lists the sessions to complete.",
-                "check_pct": "Meter energy above the car energy by more than this is divergent."
+                "check_pct": "Meter energy above the car energy by more than this is divergent.",
+                "check_below_pct": "Meter energy below the car energy by more than this (or one meter step) is divergent. 0: only one meter step."
               }
             }
           }

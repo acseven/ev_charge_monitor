@@ -31,6 +31,7 @@ each session and checks them against the car energy.
 | Initial reading | The meter reading when you set it up. |
 | Phone for reading requests | A `notify.mobile_app_<device>` action. Empty: a persistent notification lists the sessions to complete. |
 | Cross-check limit (% and kWh) | Meter energy above the car energy by more than this is divergent (default 20 %). |
+| Allowed meter below car (%) | Meter energy below the car energy by more than this, or by more than one meter step, is divergent (default 0 %: one meter step only; at most 50 %). After a change, the marks of the location's sessions are checked again, without notifications. |
 | Remind after (hours) | One reminder when the end reading is still missing (default 12 h). |
 | Create a Repairs issue on divergence | Also raise a Repairs issue for a divergent session. |
 

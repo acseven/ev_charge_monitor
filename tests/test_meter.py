@@ -81,6 +81,13 @@ def test_validate_end_warns_when_inconsistent_with_car() -> None:
         ("8.5", "7", Thresholds(), CheckStatus.PCT_ABOVE),
         ("7.6", "7", Thresholds(abs_kwh=D("0.5")), CheckStatus.ABS_ABOVE),
         ("7.6", "7", Thresholds(pct=D(5)), CheckStatus.PCT_ABOVE),
+        ("9.6", "10", Thresholds(below_pct=D(5)), CheckStatus.OK),  # 4 % below, 5 % allowed
+        ("9.5", "10", Thresholds(below_pct=D(5)), CheckStatus.OK),  # the limit itself
+        ("9.4", "10", Thresholds(below_pct=D(5)), CheckStatus.METER_BELOW_CAR),
+        ("9.9", "10", Thresholds(tolerance_kwh=D("0.1")), CheckStatus.OK),  # 0 %: one step
+        ("9.8", "10", Thresholds(tolerance_kwh=D("0.1")), CheckStatus.METER_BELOW_CAR),
+        ("9.8", "10", Thresholds(tolerance_kwh=D("0.3"), below_pct=D(1)), CheckStatus.OK),  # max
+        ("12.5", "10", Thresholds(below_pct=D(5)), CheckStatus.PCT_ABOVE),  # above: unchanged
     ],
 )
 def test_cross_check(meter: str, car: str, thresholds: Thresholds, status: CheckStatus) -> None:

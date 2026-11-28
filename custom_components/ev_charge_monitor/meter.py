@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_CHECK_ABS_KWH,
+    CONF_CHECK_BELOW_PCT,
     CONF_CHECK_PCT,
     CONF_METER,
     CONF_METER_DECIMALS,
@@ -26,6 +27,7 @@ from .const import (
     CONF_NOTIFY_TARGET,
     CONF_REMIND_AFTER_H,
     CONF_REPAIRS,
+    DEFAULT_CHECK_BELOW_PCT,
     DEFAULT_CHECK_PCT,
     DEFAULT_METER_DECIMALS,
     DEFAULT_REMIND_AFTER_H,
@@ -180,6 +182,7 @@ class MeterLocation:
             pct=Decimal(str(data.get(CONF_CHECK_PCT, DEFAULT_CHECK_PCT))),
             abs_kwh=None if abs_kwh is None else Decimal(str(abs_kwh)),
             tolerance_kwh=step(self.decimals),
+            below_pct=Decimal(str(data.get(CONF_CHECK_BELOW_PCT, DEFAULT_CHECK_BELOW_PCT))),
         )
         self.remind_after = timedelta(hours=data.get(CONF_REMIND_AFTER_H, DEFAULT_REMIND_AFTER_H))
         self.repairs = bool(data.get(CONF_REPAIRS, False))
@@ -580,6 +583,31 @@ class MeterLocation:
             config_entry_id=self.runtime.entry.entry_id,
         )
 
+    def recheck(self) -> None:
+        """At setup: the marks follow the current thresholds, quietly (no push, no new issue).
+
+        ponytail: one pass over the location's sessions at each setup; store a fingerprint of
+        the thresholds and skip the pass when it is the same, if this gets slow.
+        """
+        changed = False
+        for rec in self.store.query(location_ids={self.id}):
+            sid = rec.session.session_id
+            if not rec.session.energy_kwh or (result := self.check(sid)) is None:
+                continue  # no car energy, or a reading missing: the mark stays
+            if result.ok:
+                mark = MeterMark.VERIFIED
+            elif rec.meter_mark in (MeterMark.DIVERGENT, MeterMark.ACCEPTED):
+                continue  # still divergent: "accepted" stays
+            else:
+                mark = MeterMark.DIVERGENT
+            if mark is rec.meter_mark:
+                continue
+            rec.meter_mark, changed = mark, True
+            if result.ok:  # its Repairs issue goes in async_sync_meters (not divergent now)
+                self.clear_pushes(sid, {"check"})
+        if changed:
+            self.store.schedule_save()
+
     def restore(self) -> None:
         """At setup: rebuild the Repairs issues and the persistent notification (finding 6)."""
         now = dt_util.utcnow()
@@ -773,6 +801,8 @@ def async_handle_action_event(runtime: EvRuntime, event: Event) -> None:
 def async_sync_meters(runtime: EvRuntime) -> None:
     """At setup: restore meter locations; clean up locations whose meter mode went to none."""
     hass, store = runtime.hass, runtime.store
+    for meter in runtime.meters.values():
+        meter.recheck()  # before the issues are kept or rebuilt
     for location_id in runtime.subentries(SUBENTRY_LOCATION).keys() - runtime.meters.keys():
         store.meter_since.pop(location_id, None)
         for tag, info in list(store.notifications.items()):

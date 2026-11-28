@@ -99,12 +99,14 @@
                 "notify_target": "Telemóvel para pedidos de leitura",
                 "check_pct": "Limite da verificação (%)",
                 "check_abs_kwh": "Limite da verificação (kWh)",
+                "check_below_pct": "Contador abaixo do carro permitido (%)",
                 "remind_after_h": "Lembrar após (horas)",
                 "repairs_issue": "Criar um problema em Reparações quando divergir"
               },
               "data_description": {
                 "notify_target": "Uma ação notify mobile_app. Vazio: uma notificação persistente lista as sessões por completar.",
-                "check_pct": "Energia do contador acima da do carro mais do que isto diverge."
+                "check_pct": "Energia do contador acima da do carro mais do que isto diverge.",
+                "check_below_pct": "Energia do contador abaixo da do carro mais do que isto (ou um passo do contador) diverge. 0: só um passo do contador."
               }
             }
           }
@@ -127,12 +129,14 @@
                 "notify_target": "Telemóvel para pedidos de leitura",
                 "check_pct": "Limite da verificação (%)",
                 "check_abs_kwh": "Limite da verificação (kWh)",
+                "check_below_pct": "Contador abaixo do carro permitido (%)",
                 "remind_after_h": "Lembrar após (horas)",
                 "repairs_issue": "Criar um problema em Reparações quando divergir"
               },
               "data_description": {
                 "notify_target": "Uma ação notify mobile_app. Vazio: uma notificação persistente lista as sessões por completar.",
-                "check_pct": "Energia do contador acima da do carro mais do que isto diverge."
+                "check_pct": "Energia do contador acima da do carro mais do que isto diverge.",
+                "check_below_pct": "Energia do contador abaixo da do carro mais do que isto (ou um passo do contador) diverge. 0: só um passo do contador."
               }
             }
           }

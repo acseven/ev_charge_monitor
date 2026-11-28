@@ -104,12 +104,14 @@ class MeterReading:
 class Thresholds:
     """Cross-check limits: percentage (default 20 %) and an optional absolute kWh limit.
 
-    ``tolerance_kwh`` (one meter step) absorbs display rounding before ``meter_below_car``.
+    ``tolerance_kwh`` (one meter step) absorbs display rounding before ``meter_below_car``;
+    ``below_pct`` (% of the car energy) allows more; the larger of the two counts.
     """
 
     pct: Decimal = DEFAULT_CHECK_PCT
     abs_kwh: Decimal | None = None
     tolerance_kwh: Decimal = Decimal(0)
+    below_pct: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +207,7 @@ def cross_check(
     """Compare meter energy with car energy (losses are positive when meter > car)."""
     diff = meter_kwh - car_kwh
     pct = diff / car_kwh * 100 if car_kwh else None
-    if diff < -thresholds.tolerance_kwh:
+    if diff < -max(thresholds.tolerance_kwh, car_kwh * thresholds.below_pct / 100):
         status = CheckStatus.METER_BELOW_CAR
     elif pct is not None and pct > thresholds.pct:
         status = CheckStatus.PCT_ABOVE
