@@ -80,6 +80,7 @@ type EvConfigEntry = ConfigEntry[EvRuntime]
 type Listener = Callable[[DetectorEvent | None], None]
 
 TICK = timedelta(seconds=60)
+LOCATION_REFRESH = timedelta(seconds=30)  # location month totals during a live session
 _BAD_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 _LOGGER = logging.getLogger(__name__)
@@ -165,6 +166,23 @@ class EvRuntime:
             return None if state is None else _dec(state.state)
         return _dec(tariff.data.get(CONF_PRICE))
 
+    def live_at(self, location_id: str) -> list[Session]:
+        """Sessions in progress at a location, by the same rule as the vehicle totals.
+
+        A session counts once it is above the minimum session energy, so a discarded one never
+        makes a location total go down. An ended session is in the Store, not here.
+        """
+        out = []
+        for vehicle in self.vehicles.values():
+            live = vehicle.live()
+            if (
+                live is not None
+                and live.location_id == location_id
+                and live.energy_kwh >= vehicle.detector.config.min_session_kwh
+            ):
+                out.append(live)
+        return out
+
 
 class VehicleRuntime:
     """One vehicle: its detector, live session and listeners (entities)."""
@@ -205,6 +223,7 @@ class VehicleRuntime:
         # session sensors' last_reset never moves back (recorder would double count).
         discarded = saved.get("discarded") if saved else None
         self._discarded: Session | None = Session.from_dict(discarded) if discarded else None
+        self._location_refreshed: datetime | None = None
         self._listeners: list[Listener] = []
 
     # ------------------------------------------------------------------ wiring
@@ -298,6 +317,13 @@ class VehicleRuntime:
         for event in events or [None]:
             for listener in list(self._listeners):
                 listener(event)
+        if self.live() is not None:
+            # Location month totals follow the charge, at most every LOCATION_REFRESH: each
+            # meter sensor scans its rows. The end of the session notifies at once (ENDED).
+            now, last = dt_util.utcnow(), self._location_refreshed
+            if last is None or now - last >= LOCATION_REFRESH:
+                self._location_refreshed = now
+                self.runtime.async_notify()
 
     async def _async_save(self, ended: list[StoredSession]) -> None:
         """Save now; then the statistics rows of the ended sessions (never before the save)."""

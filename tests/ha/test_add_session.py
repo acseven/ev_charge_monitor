@@ -45,14 +45,34 @@ async def _add(hass: HomeAssistant, entry, vehicle: str, hours_ago: float, **dat
     )
 
 
+MONTH_KEYS = ("location_month_energy", "location_month_cost", "location_month_sessions")
+
+
 def _snapshot(hass: HomeAssistant) -> dict:
-    """State and attributes (last_reset too) of every entity of the integration."""
+    """State and attributes (last_reset too) of every entity of the integration.
+
+    Except the location month totals: they count all sessions (see ``_month``).
+    """
     registry = er.async_get(hass)
+    month = {f"{LOCATION_ID}_{k}" for k in MONTH_KEYS}
     return {
         e.entity_id: (s.state, dict(s.attributes))
         for e in registry.entities.values()
-        if e.platform == DOMAIN and (s := hass.states.get(e.entity_id))
+        if e.platform == DOMAIN
+        and e.unique_id not in month
+        and (s := hass.states.get(e.entity_id))
     }
+
+
+def _month(hass: HomeAssistant) -> tuple[float, float, int]:
+    """(energy, cost, sessions) of the location this month."""
+    registry = er.async_get(hass)
+    values = []
+    for key in MONTH_KEYS:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{LOCATION_ID}_{key}")
+        assert entity_id, key
+        values.append(float(hass.states.get(entity_id).state))
+    return values[0], values[1], int(values[2])
 
 
 async def test_add_session_stored_and_sensors_still(hass: HomeAssistant, zone, freezer) -> None:
@@ -60,10 +80,11 @@ async def test_add_session_stored_and_sensors_still(hass: HomeAssistant, zone, f
     entry = make_entry()
     vehicle = await _setup(hass, freezer, entry)
     await charge(hass, freezer)
-    before = _snapshot(hass)
+    before, (kwh, cost, count) = _snapshot(hass), _month(hass)
 
     result = await _add(hass, entry, vehicle, 30, location="Office")
     await advance(hass, freezer, 2)
+    assert _month(hass) == pytest.approx((kwh + 20, cost + 20 * 0.16, count + 1))
 
     s = result["session"]
     assert s["source"] == "manual"
@@ -151,7 +172,8 @@ async def test_add_session_meter_location_still(hass: HomeAssistant, zone, freez
     before = _snapshot(hass)
     await _add(hass, entry, vehicle, 3, location="Office")
     await advance(hass, freezer, 2)
-    assert _snapshot(hass) == before
+    assert _snapshot(hass) == before  # meter sensors too: no readings
+    assert _month(hass)[0] == pytest.approx(20)
     assert not calls
 
 
