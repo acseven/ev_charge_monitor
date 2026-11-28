@@ -76,7 +76,7 @@ no charging for** to 6 min. One stale or short value then does not start a sessi
 | `delete_meter_reading` | Removes a stored reading. |
 | `set_session_meter` | Sets the start and end readings of a session, or accepts a divergence. |
 | `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. Each row has a `source`: `live`, `imported` or `manual`. |
-| `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start can be up to the window (default 120 min) before or after the reading; an end up to 15 min before or the window after it. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. |
+| `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. |
 
 All actions are in the `ev_charge_monitor` domain. The fields are described in
 **Developer tools > Actions**.
