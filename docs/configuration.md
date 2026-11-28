@@ -97,7 +97,7 @@ no charging for** to 6 min. One stale or short value then does not start a sessi
 | `delete_meter_reading` | Removes a stored reading. |
 | `set_session_meter` | Sets the start and end readings of a session, or accepts a divergence. |
 | `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. Each row has a `source`: `live`, `imported` or `manual`. |
-| `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. |
+| `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. It can also move an imported session from `unknown` (see below). |
 
 ### Implausible imported sessions
 
@@ -121,6 +121,26 @@ field of `import_sessions`: `max_kw` (default 22 kW) at a configured location, a
 - Manual and live sessions are never checked.
 - To keep it, run `accept_session`. To correct it, delete it with `delete_session` and add it
   again with `add_session`.
+
+### Imported sessions at an unknown place
+
+Without a location tracker, an imported session is at `unknown`: it has no tariff and no
+location series. Two actions can move it to a location:
+
+- **A location per period.** An item of `periods` in `import_sessions` can have `location` (a
+  location device, name or id, `other` or `unknown`) instead of `tracker_entity`, not both. Every
+  session of that period is at that location, and it gets that location's tariff and plausible
+  power limit. Each item of the `periods` response gives its `location` (`null` with a tracker).
+  A re-import also moves the stored imported sessions in that period that are at `unknown`: a
+  dry run lists them under `relocated` (`session_id`, `start`, `from`, `to`) and
+  `totals.relocated` counts them; a real import moves them.
+- **Meter readings.** When no session at the meter location fits a reading,
+  `match_meter_readings` also looks at the imported sessions at `unknown`. A reading linked to
+  one of them has `"relocate": {"from": "unknown", "to": <location id>}`, and
+  `counts.relocated` counts those sessions. A real run moves them to the meter location.
+
+A moved session gets today's tariff of its new location (the `price_today` flag) and goes into
+that location's series and month sensors. Manual sessions and sessions at `other` never move.
 
 All actions are in the `ev_charge_monitor` domain. The fields are described in
 **Developer tools > Actions**.

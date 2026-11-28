@@ -82,6 +82,7 @@ class PeriodSpec:
     entities: dict[str, str]  # role -> entity id (power, status, plug, soc)
     tracker: str | None
     config: DetectorConfig
+    location: str | None = None  # location id given for the period: the tracker is not read
 
 
 @dataclass(slots=True, frozen=True)
@@ -271,6 +272,7 @@ class Replay:
     fixes: list[Fix | None]
     periods: list[dict[str, Any]]
     hours: list[dict[str, str]]  # per session: kWh per UTC hour (plan 02, 6.1)
+    locations: list[str | None]  # per session: the location of its period, if given
 
 
 def replay(specs: list[PeriodSpec], history: History, end: datetime, zones: set[str]) -> Replay:
@@ -299,6 +301,7 @@ def replay(specs: list[PeriodSpec], history: History, end: datetime, zones: set[
             {
                 "from": spec.start.isoformat(),
                 "to": spec.end.isoformat(),
+                "location": spec.location,
                 "rows": sum(len(v) for v in period.rows.values()),
                 "restarts": sum(spec.start <= t < spec.end for t in history.stops),
                 "skipped_rows": dict(Counter(r.unit or "" for r in unsupported_rows(period.rows))),
@@ -308,13 +311,16 @@ def replay(specs: list[PeriodSpec], history: History, end: datetime, zones: set[
         )
     # Match each session only in the period that holds its start: never a fix of another period.
     fixes: list[Fix | None] = [None] * len(sessions)
+    locations: list[str | None] = [None] * len(sessions)
     for spec, track in zip(specs, history.tracks, strict=True):
         inside = [k for k, s in enumerate(sessions) if spec.start <= to_utc(s.start) < spec.end]
+        for k in inside:
+            locations[k] = spec.location
         for k, fix in zip(
             inside, tracker_fixes(track, [sessions[k] for k in inside], zones), strict=True
         ):
             fixes[k] = fix
-    return Replay(sessions, fixes, summary, [session_hours(s) for s in sessions])
+    return Replay(sessions, fixes, summary, [session_hours(s) for s in sessions], locations)
 
 
 # ------------------------------------------------------------------------- response (loop)
@@ -338,21 +344,25 @@ def import_response(
     *,
     dry_run: bool,
     limits: tuple[Decimal, Decimal],
-) -> tuple[dict[str, Any], list[StoredSession], list[StoredSession]]:
-    """The response (counts, kWh, cost, skipped rows, overlaps, gaps), new and flagged records.
+) -> tuple[dict[str, Any], list[StoredSession], list[StoredSession], dict[str, str]]:
+    """The response (counts, kWh, cost, skipped rows, overlaps, gaps), new and flagged records,
+    and the stored sessions to move (session id -> location id).
 
     Cost: today's price of the location, flag ``price_today`` (Q7.8). Stores nothing.
     ``limits``: max average kW at a configured location, and at ``other`` / ``unknown``. A new
     session above it gets ``implausible``; so does a stored imported duplicate that is not yet
     flagged or confirmed (returned as the third list, flagged by the caller on a real run).
+    A stored imported duplicate at ``unknown`` in a period with a location moves there (not a
+    manual one); the check above then uses the limit of that location.
     """
     start, end = window
-    items, new, existing, flagged = [], [], [], []
+    items, new, existing, flagged, relocated = [], [], [], [], []
+    moves: dict[str, str] = {}
     configured = runtime.subentries(SUBENTRY_LOCATION)
     skip = {SessionFlag.MANUAL, SessionFlag.IMPLAUSIBLE, SessionFlag.CONFIRMED}  # never checked
 
     def limit(s: Session) -> Decimal:
-        return limits[0] if s.location_id in configured else limits[1]
+        return limits[0] if moves.get(s.session_id, s.location_id) in configured else limits[1]
 
     def listed(s: Session, **extra: Any) -> dict[str, Any]:
         kw = avg_kw(s)
@@ -367,8 +377,10 @@ def import_response(
 
     # ponytail: the overlap check scans the Store per session (sessions x stored); index by
     # vehicle and start if imports of thousands of sessions get slow.
-    for s, fix, hours in zip(result.sessions, result.fixes, result.hours, strict=True):
-        s.location_id = _location(hass, runtime, fix)
+    for s, fix, hours, given in zip(
+        result.sessions, result.fixes, result.hours, result.locations, strict=True
+    ):
+        s.location_id = given or _location(hass, runtime, fix)
         s.segments = []
         price = runtime.price_for(s.location_id)
         s.cost = vehicle.cost(s, price)
@@ -383,6 +395,23 @@ def import_response(
             new.append(rec)
         else:
             d = dup.session
+            if (
+                given
+                and given != LOCATION_UNKNOWN
+                and SessionFlag.IMPORTED in d.flags
+                and SessionFlag.MANUAL not in d.flags
+                and d.location_id == LOCATION_UNKNOWN
+                and d.session_id not in moves
+            ):
+                moves[d.session_id] = given
+                relocated.append(
+                    {
+                        "session_id": d.session_id,
+                        "start": d.start.isoformat(),
+                        "from": d.location_id,
+                        "to": given,
+                    }
+                )
             if (
                 SessionFlag.IMPORTED in d.flags
                 and not skip & d.flags
@@ -422,13 +451,15 @@ def import_response(
             ),
             "implausible_new": sum(not f["existing"] for f in flagged),
             "implausible_existing": sum(f["existing"] for f in flagged),
+            "relocated": len(relocated),
             "with_gaps": sum(SessionFlag.GAPS in s.flags for s in sessions),
             "gaps_min": round(sum(float(s.gaps_min) for s in sessions), 1),
             "skipped_rows": sum(sum(p["skipped_rows"].values()) for p in result.periods),
         },
         "implausible": flagged,
+        "relocated": relocated,
     }
-    return response, new, existing
+    return response, new, existing, moves
 
 
 # ponytail: texts in code (en + pt), as in meter.py; move to translations if more languages come.

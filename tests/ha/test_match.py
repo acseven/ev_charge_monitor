@@ -81,7 +81,7 @@ async def test_match_links_one_candidate_quietly(hass: HomeAssistant, zone, free
     }
     several = next(i for i in dry["not_linked"] if i["reading_id"] == r5)["candidates"]
     assert several == [{"session_id": s3, "kind": "end"}, {"session_id": s4, "kind": "start"}]
-    assert dry["counts"] == {"linked": 4, "not_linked": 6}
+    assert dry["counts"] == {"linked": 4, "not_linked": 6, "relocated": 0}
     checks = {i["reading_id"]: i["check"] for i in dry["linked"]}
     assert checks[r1] == checks[r2]  # r1 and r2 complete s1 in the same call
     assert checks[r2]["status"] == "ok"
@@ -114,7 +114,7 @@ async def test_match_period_errors(hass: HomeAssistant, zone) -> None:
     with pytest.raises(ServiceValidationError):
         await _call(hass, "match_meter_readings", **base, start=now, end=now - H)
     empty = await _call(hass, "match_meter_readings", **base, start=now - D, end=now)
-    assert empty["counts"] == {"linked": 0, "not_linked": 0}
+    assert empty["counts"] == {"linked": 0, "not_linked": 0, "relocated": 0}
 
 
 async def test_match_live_session_normal_imported_quiet(hass: HomeAssistant, zone) -> None:
