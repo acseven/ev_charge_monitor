@@ -63,7 +63,6 @@ ACTION_PREFIX = "EVCM_"
 TO_COMPLETE = "to_complete"
 ISSUE_PREFIX = "meter_divergent_"
 TAG_MAX_AGE = timedelta(days=30)
-MATCH_SLACK = timedelta(minutes=15)  # an end photo a little before the end
 _NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 
 # ponytail: notification texts in code (en + pt); move to translations if more languages come.
@@ -402,9 +401,9 @@ class MeterLocation:
         """Link standalone readings in ``[start, end)`` to the one session near them (8.2).
 
         Start candidate: session start in ``[ts - window, ts + window]``; end candidate: session
-        end in ``[ts - 15 min, ts + window]``. A link needs exactly one candidate, no reading of
-        that kind on the session, and no other reading of the call on the same candidate.
-        A session that is both a start and an end candidate counts once, as the nearer one.
+        end in the same range. A link needs exactly one candidate, no reading of that kind on
+        the session, and no other reading of the call on the same candidate. A session that is
+        both a start and an end candidate counts once, as the nearer one (a tie keeps both).
 
         Reason of a reading that is not linked, first that applies: ``no_candidate``,
         ``several_candidates``, ``has_reading`` (the session has a reading of that kind),
@@ -432,7 +431,7 @@ class MeterLocation:
                 kinds = []
                 if ts - window <= a <= ts + window:
                     kinds.append((abs(ts - a), ReadingKind.START))
-                if ts - MATCH_SLACK <= b <= ts + window:
+                if ts - window <= b <= ts + window:
                     kinds.append((abs(ts - b), ReadingKind.END))
                 # A session shorter than the window holds both: the nearer end wins (tie: both).
                 if len(kinds) == 2 and kinds[0][0] != kinds[1][0]:
