@@ -277,7 +277,7 @@ def replay(specs: list[PeriodSpec], history: History, end: datetime, zones: set[
 
     The last period runs on past ``end`` with no rows, so a session that stopped less than
     ``end_after + merge_gap`` before ``end`` still ENDS; one still charging at ``end`` stays open
-    and is dropped (the live detector owns it). See DEV-NOTES, slice 3.
+    and is dropped (the live detector owns it).
     """
     periods, horizon = [], end
     for spec, rows in zip(specs, history.rows, strict=True):

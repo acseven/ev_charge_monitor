@@ -1,4 +1,4 @@
-"""Persistent state of one config entry (Store schema v1, see docs/plans/01)."""
+"""Persistent state of one config entry (Store schema v1)."""
 
 from __future__ import annotations
 
