@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -9,7 +10,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_mock_service
 
+from custom_components.ev_charge_monitor import backfill
 from custom_components.ev_charge_monitor.const import DOMAIN
 from custom_components.ev_charge_monitor.engine.meter import ReadingKind
 from custom_components.ev_charge_monitor.engine.models import SessionFlag
@@ -21,7 +24,7 @@ from .test_backfill import LOCATION_STAT, VEHICLE_STAT, _continuous, _rows
 from .test_import import DAY1, _dry_run, _history
 from .test_import import _setup as _import_setup
 from .test_match import _reading, _session
-from .test_meter import _call, _setup
+from .test_meter import PHONE, _call, _setup
 
 H, D = timedelta(hours=1), timedelta(days=1)
 
@@ -32,7 +35,8 @@ async def _delete(hass: HomeAssistant, entry, sid: str, **kw):
 
 async def test_delete_imported_session(hass: HomeAssistant, zone) -> None:
     """Dry run changes nothing; a real delete frees the readings and drops every trace."""
-    entry = await _setup(hass, zone)
+    calls = async_mock_service(hass, "notify", PHONE)
+    entry = await _setup(hass, zone, notify_target=PHONE)
     store, meter = entry.runtime_data.store, entry.runtime_data.meters[LOCATION_ID]
     b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 5 * D
     sid = _session(store, b, 2, 10)
@@ -78,6 +82,8 @@ async def test_delete_imported_session(hass: HomeAssistant, zone) -> None:
         )
     assert store.session_reading(other, ReadingKind.START)  # other links stay
     assert set(store.notifications) == {"evcm_keep"}
+    cleared = [c.data for c in calls if c.data["message"] == "clear_notification"]
+    assert cleared == [{"message": "clear_notification", "data": {"tag": "evcm_tag"}}]
     assert not ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PREFIX + sid)
     assert [r.session_id for r in meter.rows()] == [other]
     listed = await _call(hass, "get_sessions", config_entry_id=entry.entry_id)
@@ -137,3 +143,48 @@ async def test_delete_rebuilds_series(hass: HomeAssistant, zone, freezer) -> Non
         assert new == pytest.approx(old - (energy if t > DAY1 + D else 0), abs=1e-6)
     _continuous(after)
     assert await _rows(hass, LOCATION_STAT) == location_rows  # other series unchanged
+
+
+@pytest.mark.parametrize("error", [OSError("disk full"), asyncio.CancelledError()])
+async def test_delete_save_fails_undoes_all(hass: HomeAssistant, zone, monkeypatch, error) -> None:
+    """A failed or cancelled save: the session, readings, pushes, issue and series stay."""
+    entry = await _setup(hass, zone)
+    runtime = entry.runtime_data
+    store = runtime.store
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 5 * D
+    sid = _session(store, b, 2, 10)
+    _reading(store, "1000.0", b, ReadingKind.START, sid)
+    store.notifications["evcm_tag"] = {"session_id": sid, "kind": "end", "location_id": LOCATION_ID}
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_PREFIX + sid,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="meter_divergent",
+    )
+    backfill.async_write(runtime)
+    series = await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)
+    assert series[0]
+    sessions, readings = list(store.sessions), [r.to_dict() for r in store.meter_readings]
+
+    order: list[str] = []
+    clear = backfill.async_clear
+
+    async def fail() -> None:
+        order.append("save")
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "async_save", fail)  # only this call: unload saves for real
+        patch.setattr(
+            backfill, "async_clear", lambda h, ids: order.append("clear") or clear(h, ids)
+        )
+        with pytest.raises(type(error)):
+            await _delete(hass, entry, sid, dry_run=False)
+    assert order == ["clear", "save", "clear"]  # queued before the save; rebuilt after the undo
+    assert store.sessions == sessions
+    assert [r.to_dict() for r in store.meter_readings] == readings
+    assert "evcm_tag" in store.notifications
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PREFIX + sid)
+    assert (await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)) == series

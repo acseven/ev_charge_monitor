@@ -624,21 +624,34 @@ async def _delete_session(call: ServiceCall) -> ServiceResponse:
     }
     if response["dry_run"]:
         return response
+    sessions, readings = list(store.sessions), list(store.meter_readings)
     store.sessions.remove(rec)
     standalone = {"kind": ReadingKind.STANDALONE, "session_id": None}
     store.meter_readings[:] = [
-        dataclasses.replace(r, **standalone) if r.session_id == sid else r
-        for r in store.meter_readings
+        dataclasses.replace(r, **standalone) if r.session_id == sid else r for r in readings
     ]
-    for tag in [t for t, info in store.notifications.items() if info.get("session_id") == sid]:
-        del store.notifications[tag]
-    ir.async_delete_issue(call.hass, DOMAIN, ISSUE_PREFIX + sid)  # from an older version
-    await store.async_save()
-    backfill.async_clear(call.hass, series)  # the recorder runs the clear before the write
+    # Clear and full write are queued (FIFO in the recorder) before the save can be cancelled:
+    # the series always match the sessions in memory. A rebuild at setup only writes.
+    backfill.async_clear(call.hass, series)
     backfill.async_write(runtime)
-    if meter := runtime.meters.get(rec.session.location_id or ""):
-        meter.changed(None)  # persistent notification and entities
+    try:
+        await store.async_save()
+    except BaseException:  # not saved (cancel included): undo, and rebuild the series again
+        store.sessions[:], store.meter_readings[:] = sessions, readings
+        backfill.async_clear(call.hass, series)
+        backfill.async_write(runtime)
+        raise
+    # Saved: only now drop the pushes and the Repairs issue (nothing here to undo).
+    meter = runtime.meters.get(rec.session.location_id or "")
+    if meter is not None:
+        meter.clear_pushes(sid)
+    for tag in [t for t, info in store.notifications.items() if info.get("session_id") == sid]:
+        del store.notifications[tag]  # a location that is no longer a meter: no target
+    ir.async_delete_issue(call.hass, DOMAIN, ISSUE_PREFIX + sid)  # from an older version
+    if meter is not None:
+        meter.changed(None)  # saves the tags; persistent notification and entities
     else:
+        store.schedule_save()
         runtime.async_notify()
     return response
 

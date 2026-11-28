@@ -504,7 +504,7 @@ class MeterLocation:
             return False
         rec.meter_mark = MeterMark.ACCEPTED
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PREFIX + session_id)
-        self._clear(session_id, {"check"})
+        self.clear_pushes(session_id, {"check"})
         self.store.schedule_save()
         self.runtime.async_notify()
         return True
@@ -514,7 +514,7 @@ class MeterLocation:
         result = None
         if session_id:
             if self.meter_kwh(session_id) is not None:
-                self._clear(session_id, {"start", "end"})  # finding 14
+                self.clear_pushes(session_id, {"start", "end"})  # finding 14
             result = self._evaluate(session_id, before)
         self.store.schedule_save()
         self._refresh_persistent()
@@ -540,7 +540,7 @@ class MeterLocation:
         if result is None or result.ok:
             rec.meter_mark = MeterMark.NONE if result is None else MeterMark.VERIFIED
             ir.async_delete_issue(self.hass, DOMAIN, issue)
-            self._clear(session_id, {"check"})
+            self.clear_pushes(session_id, {"check"})
             return result
         if rec.meter_mark in (MeterMark.DIVERGENT, MeterMark.ACCEPTED) and meter == before:
             return result  # same values: no repeat push, "accepted" stays (finding 12)
@@ -606,7 +606,7 @@ class MeterLocation:
         readings = [r for r in self.store.meter_readings if r.session_id == session_id]
         for reading in readings:
             self.store.meter_readings.remove(reading)
-        self._clear(session_id, {"start", "end"})
+        self.clear_pushes(session_id, {"start", "end"})
         self.changed(None)
 
     def on_ended(self, rec: StoredSession) -> None:
@@ -710,10 +710,11 @@ class MeterLocation:
             }
         )
 
-    def _clear(self, session_id: str, kinds: set[str]) -> None:
-        """Forget the session's push tags and clear those pushes on the phone."""
+    def clear_pushes(self, session_id: str, kinds: set[str] | None = None) -> None:
+        """Forget the session's push tags (of ``kinds``, or all) and clear them on the phone."""
         for tag, info in list(self.store.notifications.items()):
-            if info.get("session_id") == session_id and info.get("kind") in kinds:
+            kind_ok = kinds is None or info.get("kind") in kinds
+            if info.get("session_id") == session_id and kind_ok:
                 self.store.notifications.pop(tag)
                 if self._target_ok():
                     self._notify({"message": "clear_notification", "data": {"tag": tag}})

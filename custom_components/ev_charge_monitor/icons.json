@@ -39,6 +39,8 @@
     "set_session_meter": { "service": "mdi:counter" },
     "export_meter_readings": { "service": "mdi:table-arrow-right" },
     "add_session": { "service": "mdi:ev-station" },
-    "import_sessions": { "service": "mdi:database-import" }
+    "import_sessions": { "service": "mdi:database-import" },
+    "match_meter_readings": { "service": "mdi:link-variant" },
+    "delete_session": { "service": "mdi:delete-clock" }
   }
 }
