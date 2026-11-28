@@ -20,7 +20,7 @@ from custom_components.ev_charge_monitor.importer import tracker_fixes
 from custom_components.ev_charge_monitor.store import StoredSession
 
 from .conftest import AWAY, LOCATION_ID, OFFICE, POWER, SOC, STATUS, TRACKER, VEHICLE_ID, make_entry
-from .test_add_session import _snapshot
+from .test_add_session import _month, _snapshot
 from .test_meter import meter_entry
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=dt_util.UTC)
@@ -389,7 +389,8 @@ async def test_real_import_stores_new_and_notifies_once(
         is None
     )
     assert result["sessions"][0]["cost"] == pytest.approx(7 * 0.16, abs=0.02)
-    assert _snapshot(hass) == before  # live sensors (and last_reset) do not move
+    assert _snapshot(hass) == before  # vehicle and meter sensors (and last_reset) do not move
+    assert _month(hass) == pytest.approx((7, 7 * 0.16, 1), abs=0.05)  # office only, all sources
     assert len(calls) == 1
     message = calls[0].data["message"]
     assert message.startswith("2 ")
@@ -403,6 +404,7 @@ async def test_real_import_stores_new_and_notifies_once(
     assert (again["totals"]["new"], again["totals"]["duplicates"]) == (0, 2)
     assert len(store.sessions) == 2
     assert _snapshot(hass) == before
+    assert _month(hass) == pytest.approx((7, 7 * 0.16, 1), abs=0.05)  # no double count
     # Nothing new: the summary goes to the targets of the duplicates' locations.
     assert len(calls) == 2
     assert calls[1].data["message"].startswith("0 ")

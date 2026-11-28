@@ -165,6 +165,23 @@ class EvRuntime:
             return None if state is None else _dec(state.state)
         return _dec(tariff.data.get(CONF_PRICE))
 
+    def live_at(self, location_id: str) -> list[Session]:
+        """Sessions in progress at a location, by the same rule as the vehicle totals.
+
+        A session counts once it is above the minimum session energy, so a discarded one never
+        makes a location total go down. An ended session is in the Store, not here.
+        """
+        out = []
+        for vehicle in self.vehicles.values():
+            live = vehicle.live()
+            if (
+                live is not None
+                and live.location_id == location_id
+                and live.energy_kwh >= vehicle.detector.config.min_session_kwh
+            ):
+                out.append(live)
+        return out
+
 
 class VehicleRuntime:
     """One vehicle: its detector, live session and listeners (entities)."""
@@ -298,6 +315,9 @@ class VehicleRuntime:
         for event in events or [None]:
             for listener in list(self._listeners):
                 listener(event)
+        if self.live() is not None:
+            # Location month totals follow the charge; at most once per vehicle update.
+            self.runtime.async_notify()
 
     async def _async_save(self, ended: list[StoredSession]) -> None:
         """Save now; then the statistics rows of the ended sessions (never before the save)."""

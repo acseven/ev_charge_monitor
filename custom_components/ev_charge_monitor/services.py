@@ -466,6 +466,7 @@ async def _add_session(call: ServiceCall) -> ServiceResponse:
     # Not via VehicleRuntime._finish: no listeners, no meter requests, no notify (section 7).
     await runtime.store.async_add_session_now(rec)
     backfill.async_write(runtime)
+    runtime.async_notify()  # location month totals count manual sessions
     return {"session": session_row(runtime, rec, call.hass.config.currency)}
 
 
@@ -578,6 +579,7 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             runtime.store.sessions = [r for r in runtime.store.sessions if id(r) not in added]
             raise
         backfill.async_write(runtime)  # rebuilt from the Store: a second import gives the same rows
+    runtime.async_notify()  # location month totals count imported sessions
     # Targets of the new sessions' locations; with nothing new, of the duplicates' locations.
     locations = {r.session.location_id or "" for r in new} or {
         i["location_id"] or "" for i in response["sessions"]
