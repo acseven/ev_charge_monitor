@@ -391,7 +391,7 @@
         "vehicle": { "name": "Vehicle", "description": "The vehicle to import." },
         "start": { "name": "Start date", "description": "First day to read (local date)." },
         "end": { "name": "End date", "description": "Last day to read (local date). Cut at the first live session and at now." },
-        "periods": { "name": "Periods", "description": "Sources by time: a list of items with from, to, power_entity (required), status_entity, plug_entity, soc_entity, tracker_entity, charging_values, plug_connected, plug_disconnected, start_confirm_min, end_after_min. Entity ids are only read, never stored or returned." },
+        "periods": { "name": "Periods", "description": "Sources by time: a list of items with from, to, power_entity (required), status_entity, plug_entity, soc_entity, tracker_entity or location (a location device, name or id, a zone entity, other or unknown; not both), charging_values, plug_connected, plug_disconnected, start_confirm_min, end_after_min. Entity ids are only read, never stored or returned." },
         "dry_run": { "name": "Dry run", "description": "Only show what an import would give; store nothing. Set to false to store the new sessions." },
         "max_kw": { "name": "Plausible power at a location", "description": "Highest average power (kWh per hour) for a session at a configured location. Above it, the session is implausible: it is stored but not counted until you accept it. Stored imported sessions in the range are checked too." },
         "max_kw_other": { "name": "Plausible power elsewhere", "description": "The same limit for sessions at other or unknown places, where fast DC charging is possible." }

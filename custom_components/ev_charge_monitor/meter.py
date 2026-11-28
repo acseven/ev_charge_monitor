@@ -17,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
+from . import backfill
 from .const import (
     CONF_CHECK_ABS_KWH,
     CONF_CHECK_BELOW_PCT,
@@ -32,6 +33,7 @@ from .const import (
     DEFAULT_METER_DECIMALS,
     DEFAULT_REMIND_AFTER_H,
     DOMAIN,
+    LOCATION_UNKNOWN,
     SUBENTRY_LOCATION,
 )
 from .engine.costs import session_cost
@@ -413,6 +415,10 @@ class MeterLocation:
         ``same_candidate`` (another reading with a single candidate claims the same one; a
         reading with several candidates claims nothing), else the validation key. Each linked
         item has ``check``: the cross-check once the session has both readings, else None.
+
+        A reading with no candidate here looks, by the same rules, at the imported sessions of
+        any vehicle at ``unknown`` (not manual). A link moves such a session to this location
+        (``relocate`` in the item), priced with today's price here.
         """
         lo, hi = to_utc(start), to_utc(end)
         loose = sorted(
@@ -425,11 +431,17 @@ class MeterLocation:
         )
         # ponytail: O(readings × sessions); fine for years of one location.
         done = [r.session for r in self.store.query(location_ids={self.id}) if r.session.end]
-        found: dict[str, list[tuple[str, ReadingKind]]] = {}
-        for r in loose:
-            ts = to_utc(r.ts)
-            found[r.reading_id] = cands = []
-            for s in done:
+        unknown = [
+            r.session
+            for r in self.store.query(location_ids={LOCATION_UNKNOWN})
+            if r.session.end
+            and SessionFlag.IMPORTED in r.session.flags
+            and SessionFlag.MANUAL not in r.session.flags
+        ]
+
+        def near(ts: datetime, sessions: list[Session]) -> list[tuple[str, ReadingKind]]:
+            cands = []
+            for s in sessions:
                 a, b = to_utc(s.start), to_utc(s.end or s.start)
                 kinds = []
                 if ts - window <= a <= ts + window:
@@ -440,6 +452,17 @@ class MeterLocation:
                 if len(kinds) == 2 and kinds[0][0] != kinds[1][0]:
                     kinds = [min(kinds)]
                 cands += [(s.session_id, kind) for _, kind in kinds]
+            return cands
+
+        found: dict[str, list[tuple[str, ReadingKind]]] = {}
+        for r in loose:
+            ts = to_utc(r.ts)
+            found[r.reading_id] = near(ts, done) or near(ts, unknown)
+        moving = {s.session_id: s for s in unknown}
+
+        def car_kwh(sid: str) -> Decimal | None:  # a moving session is not here yet
+            return moving[sid].energy_kwh if sid in moving else self._car_kwh(sid)
+
         claims = [c[0] for c in found.values() if len(c) == 1]
         history = self._history()
         linked: list[dict[str, Any]] = []
@@ -465,12 +488,14 @@ class MeterLocation:
                 sid, kind = cands[0]
                 new = dataclasses.replace(r, kind=kind, session_id=sid)
                 try:
-                    item["warnings"] = validate(new, history, self._car_kwh(sid), self.thresholds)
+                    item["warnings"] = validate(new, history, car_kwh(sid), self.thresholds)
                 except MeterError as err:
                     reason = err.key
                 else:
                     history = [new if h.reading_id == r.reading_id else h for h in history]
                     links.append((new, r))
+                    if sid in moving:
+                        item["relocate"] = {"from": LOCATION_UNKNOWN, "to": self.id}
                     linked.append(item | {"session_id": sid, "kind": kind.value})
                     continue
             not_linked.append(item | {"reason": reason})
@@ -479,24 +504,33 @@ class MeterLocation:
             sid = item["session_id"]
             pair = {h.kind: h for h in by_ts if h.session_id == sid}  # latest of each kind
             first, last = pair.get(ReadingKind.START), pair.get(ReadingKind.END)
-            car = self._car_kwh(sid)
+            car = car_kwh(sid)
             item["check"] = (
                 None
                 if first is None or last is None or car is None
                 else check_dict(cross_check(last.value_kwh - first.value_kwh, car, self.thresholds))
             )
+        relocated = {i["session_id"] for i in linked if "relocate" in i}
         if not dry_run and links:
             sessions = {new.session_id for new, _ in links}
             before = {sid: self.meter_kwh(sid) for sid in sessions if sid}
             for new, old in links:
                 self.store.meter_readings[self.store.meter_readings.index(old)] = new
+            for sid in relocated:
+                self.runtime.relocate(self.store.session(sid), self.id)
             for sid, value in before.items():
                 self.changed(sid, value)
+            if relocated:
+                backfill.async_write(self.runtime)  # their hours join this location's series
         return {
             "dry_run": dry_run,
             "linked": linked,
             "not_linked": not_linked,
-            "counts": {"linked": len(linked), "not_linked": len(not_linked)},
+            "counts": {
+                "linked": len(linked),
+                "not_linked": len(not_linked),
+                "relocated": len(relocated),
+            },
         }
 
     def accept(self, session_id: str) -> bool:
