@@ -486,8 +486,11 @@ PERIOD_SCHEMA = vol.Schema(  # only these roles: no other entity can be mapped
         vol.Required("power_entity"): cv.entity_domain(FIELD_DOMAINS["power_entity"]),
         **{
             vol.Optional(f): cv.entity_domain(FIELD_DOMAINS[f])
-            for f in ("status_entity", "plug_entity", "soc_entity", TRACKER_FIELD)
+            for f in ("status_entity", "plug_entity", "soc_entity")
         },
+        # A fixed location for the period, or the tracker: never both.
+        vol.Exclusive(TRACKER_FIELD, "location"): cv.entity_domain(FIELD_DOMAINS[TRACKER_FIELD]),
+        vol.Exclusive(ATTR_LOCATION, "location"): cv.string,
         vol.Optional("charging_values"): _WORDS,
         vol.Optional("plug_connected"): _WORDS,
         vol.Optional("plug_disconnected"): _WORDS,
@@ -521,7 +524,9 @@ def _specs(
             continue  # outside the window
         entities = {role: item[f] for f, role in ROLE_FIELDS.items() if f in item}
         config = period_config(vehicle.detector.config, item)
-        specs.append(PeriodSpec(lo, hi, entities, item.get(TRACKER_FIELD), config))
+        given = item.get(ATTR_LOCATION)
+        location = None if given is None else _manual_location(vehicle.runtime, given)
+        specs.append(PeriodSpec(lo, hi, entities, item.get(TRACKER_FIELD), config, location))
     specs.sort(key=lambda p: p.start)
     if any(b.start < a.end for a, b in itertools.pairwise(specs)):
         raise _error("period_overlap")
@@ -565,7 +570,7 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
         result = await hass.async_add_executor_job(replay, specs, history, end, zones)
         currency = hass.config.currency
         dry_run = call.data[ATTR_DRY_RUN]
-        response, new, existing = import_response(
+        response, new, existing, moves = import_response(
             hass,
             runtime,
             vehicle,
@@ -579,8 +584,23 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             return response
         for rec in new:  # overlap was checked inside the lock: no other import runs
             runtime.store.add_session(rec, save=False)
+        moved = [runtime.store.session(sid) for sid in moves]
+        undo = []  # (record, values before, values set here, price_today added here)
+        for rec in moved:  # stored at "unknown", in a period with a location: moved now
+            old = rec.session.location_id, rec.price_per_kwh, rec.session.cost
+            had = SessionFlag.PRICE_TODAY in rec.session.flags
+            runtime.relocate(rec, moves[rec.session.session_id])
+            new_values = rec.session.location_id, rec.price_per_kwh, rec.session.cost
+            added = not had and SessionFlag.PRICE_TODAY in rec.session.flags
+            undo.append((rec, old, new_values, added))
         for rec in existing:  # stored before the check existed: flagged now
             rec.session.flags.add(SessionFlag.IMPLAUSIBLE)
+        # Before the undo: the series of the new locations too.
+        touched = {
+            sid
+            for rec in new + existing + moved
+            for sid in backfill.session_series(runtime.entry, rec)
+        }
         try:
             await runtime.store.async_save()
         except BaseException:
@@ -588,12 +608,16 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             runtime.store.sessions = [r for r in runtime.store.sessions if id(r) not in added]
             for rec in existing:
                 rec.session.flags.discard(SessionFlag.IMPLAUSIBLE)
+            for rec, old, set_here, added_flag in undo:  # only what this call changed
+                if (rec.session.location_id, rec.price_per_kwh, rec.session.cost) != set_here:
+                    continue  # changed during the save: kept, with the price it has
+                rec.session.location_id, rec.price_per_kwh, rec.session.cost = old
+                if added_flag:
+                    rec.session.flags.discard(SessionFlag.PRICE_TODAY)
             # A write during the save (a live session ended) saw the change: rebuild without it.
-            touched = {
-                sid for rec in new + existing for sid in backfill.session_series(runtime.entry, rec)
-            }
             backfill.async_clear(hass, sorted(touched))
             backfill.async_write(runtime)
+            runtime.async_notify()  # the month totals counted the moves
             raise
         # A flagged stored session leaves its hours: clear them first, or a write keeps them.
         series = {sid for rec in existing for sid in backfill.session_series(runtime.entry, rec)}

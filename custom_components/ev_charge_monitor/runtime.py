@@ -166,6 +166,15 @@ class EvRuntime:
             return None if state is None else _dec(state.state)
         return _dec(tariff.data.get(CONF_PRICE))
 
+    def relocate(self, rec: StoredSession, location_id: str) -> None:
+        """Move a stored session; it is priced with today's price there (``price_today``)."""
+        s = rec.session
+        s.location_id = location_id
+        rec.price_per_kwh = self.price_for(location_id)
+        s.cost = priced(s, rec.price_per_kwh)
+        if s.cost is not None:
+            s.flags.add(SessionFlag.PRICE_TODAY)
+
     def live_at(self, location_id: str) -> list[Session]:
         """Sessions in progress at a location, by the same rule as the vehicle totals.
 
