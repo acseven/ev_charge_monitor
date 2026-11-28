@@ -92,15 +92,25 @@ _LISTS = {  # entity -> its value lists, asked in the "values" step
     CONF_STATUS_ENTITY: (CONF_CHARGING_VALUES,),
     CONF_PLUG_ENTITY: (CONF_PLUG_CONNECTED, CONF_PLUG_DISCONNECTED),
 }
+_BINARY = {  # pre-selected for a binary_sensor with no saved list
+    CONF_CHARGING_VALUES: ["on"],
+    CONF_PLUG_CONNECTED: ["on"],
+    CONF_PLUG_DISCONNECTED: ["off"],
+}
 
 
-def _values(options: list[str] | None, current: list[str]) -> sel.Selector:
-    """The entity's own states to pick from, custom values allowed; free text without a list."""
+def _values(options: list[str] | None, current: list[str], saved: bool) -> sel.Selector:
+    """The entity's own states to pick from, custom values allowed; free text without a list.
+
+    A saved value always shows; a default shows unless the entity has it in another case.
+    """
     if options is None:
         return _VALUES
+    known = {o.casefold() for o in options}
+    extra = current if saved else [v for v in current if v.casefold() not in known]
     return sel.SelectSelector(
         sel.SelectSelectorConfig(
-            options=list(dict.fromkeys([*options, *current])),  # a saved value always shows
+            options=list(dict.fromkeys([*options, *extra])),
             multiple=True,
             custom_value=True,
             mode=sel.SelectSelectorMode.DROPDOWN,
@@ -201,12 +211,15 @@ class VehicleFlow(_SubentryFlow):
 
     _data: dict[str, Any]
 
+    def _saved(self) -> dict[str, list[str]]:
+        """The value lists saved in the subentry (reconfigure only)."""
+        data = self._get_reconfigure_subentry().data if self.source == SOURCE_RECONFIGURE else {}
+        return {k: list(data[k]) for k in _BINARY if k in data}
+
     def _lists(self) -> dict[str, list[str]]:
         """The value lists now: saved ones on reconfigure, else the defaults."""
         defaults = self._defaults()
-        saved = self._get_reconfigure_subentry().data if self.source == SOURCE_RECONFIGURE else {}
-        keys = [k for keys in _LISTS.values() for k in keys]
-        return {k: list(saved.get(k, defaults[k])) for k in keys}
+        return {k: defaults[k] for k in _BINARY} | self._saved()
 
     def _options(self, entity_id: str) -> list[str] | None:
         if entity_id.startswith("binary_sensor."):
@@ -225,8 +238,8 @@ class VehicleFlow(_SubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """The values of the chosen status and plug entities."""
-        shown = {
-            key: self._options(self._data[entity])
+        shown = {  # list -> its entity
+            key: self._data[entity]
             for entity, keys in _LISTS.items()
             if self._data.get(entity)
             for key in keys
@@ -234,12 +247,20 @@ class VehicleFlow(_SubentryFlow):
         if user_input is not None:
             data = {k: v for k, v in self._data.items() if k not in shown}  # cleared: default
             return await super()._done(data | user_input)
+        saved = self._saved()
+        suggested = dict(self._data)
+        for key, entity_id in shown.items():
+            if key not in saved and entity_id.startswith("binary_sensor."):
+                suggested[key] = _BINARY[key]  # the text defaults never match on/off
         schema = vol.Schema(
-            {vol.Optional(k): _values(opts, self._data[k]) for k, opts in shown.items()}
+            {
+                vol.Optional(k): _values(self._options(e), self._data[k], k in saved)
+                for k, e in shown.items()
+            }
         )
         return self.async_show_form(
             step_id="values",
-            data_schema=self.add_suggested_values_to_schema(schema, self._data),
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
         )
 
     def _defaults(self) -> dict[str, Any]:

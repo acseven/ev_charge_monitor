@@ -11,8 +11,7 @@ from pytest_homeassistant.common import async_mock_service
 
 from custom_components.ev_charge_monitor.const import DOMAIN
 
-from .conftest import LOCATION_ID, POWER, TARIFF_ID, VEHICLE_ID
-from .test_vehicle_values import _step1
+from .conftest import LOCATION_ID, POWER, TARIFF_ID, VEHICLE_ID, step1
 
 
 async def test_user_flow_single_entry(hass: HomeAssistant) -> None:
@@ -97,7 +96,7 @@ async def test_reconfigure_vehicle(hass: HomeAssistant, entry) -> None:
     result = await entry.start_subentry_reconfigure_flow(hass, VEHICLE_ID)
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"name": "Renamed", **_step1(subentry.data)}
+        result["flow_id"], {"name": "Renamed", **step1(subentry.data)}
     )
     assert result["step_id"] == "values"  # a status entity is set
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
@@ -129,7 +128,7 @@ async def test_start_confirm_wired(hass: HomeAssistant, entry) -> None:
     result = await entry.start_subentry_reconfigure_flow(hass, VEHICLE_ID)
     advanced = sub.data.get("advanced", {}) | {"start_confirm_min": 6, "end_after_min": 6}
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"name": sub.title, **_step1(sub.data), "advanced": advanced}
+        result["flow_id"], {"name": sub.title, **step1(sub.data), "advanced": advanced}
     )
     await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     await hass.async_block_till_done()

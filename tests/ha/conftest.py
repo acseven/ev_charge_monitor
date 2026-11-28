@@ -34,6 +34,14 @@ VEHICLE_DATA = {
 }
 
 
+VALUE_LISTS = ("charging_values", "plug_connected_values", "plug_disconnected_values")
+
+
+def step1(data: dict) -> dict:
+    """Stored vehicle data without the value lists: the input of the vehicle flow's first step."""
+    return {k: v for k, v in data.items() if k not in VALUE_LISTS}
+
+
 def make_entry() -> MockConfigEntry:
     """Entry with one tariff, one location (zone.office) and one vehicle."""
     return MockConfigEntry(
