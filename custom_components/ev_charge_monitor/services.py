@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import logging
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -40,6 +41,8 @@ from .importer import (
 from .meter import ISSUE_PREFIX, MeterLocation, check_dict
 from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
 from .store import StoredSession
+
+_LOGGER = logging.getLogger(__name__)
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_VEHICLE = "vehicle"
@@ -624,20 +627,31 @@ async def _delete_session(call: ServiceCall) -> ServiceResponse:
     }
     if response["dry_run"]:
         return response
-    sessions, readings = list(store.sessions), list(store.meter_readings)
     store.sessions.remove(rec)
-    standalone = {"kind": ReadingKind.STANDALONE, "session_id": None}
-    store.meter_readings[:] = [
-        dataclasses.replace(r, **standalone) if r.session_id == sid else r for r in readings
-    ]
+    freed: dict[str, tuple[Any, Any]] = {}  # reading id: (linked, standalone)
+    for i, r in enumerate(store.meter_readings):
+        if r.session_id == sid:
+            store.meter_readings[i] = dataclasses.replace(
+                r, kind=ReadingKind.STANDALONE, session_id=None
+            )
+            freed[r.reading_id] = (r, store.meter_readings[i])
     # Clear and full write are queued (FIFO in the recorder) before the save can be cancelled:
     # the series always match the sessions in memory. A rebuild at setup only writes.
     backfill.async_clear(call.hass, series)
     backfill.async_write(runtime)
     try:
         await store.async_save()
-    except BaseException:  # not saved (cancel included): undo, and rebuild the series again
-        store.sessions[:], store.meter_readings[:] = sessions, readings
+    except BaseException:  # not saved (cancel included): undo this delete only, rebuild again
+        store.add_session(rec, save=False)  # what changed during the await stays
+        for i, r in enumerate(store.meter_readings):
+            if (pair := freed.pop(r.reading_id, None)) is None:
+                continue
+            if r is pair[1]:
+                store.meter_readings[i] = pair[0]
+            else:
+                _LOGGER.debug("Undo of delete: reading %s edited meanwhile, kept", r.reading_id)
+        for reading_id in freed:
+            _LOGGER.debug("Undo of delete: reading %s removed meanwhile", reading_id)
         backfill.async_clear(call.hass, series)
         backfill.async_write(runtime)
         raise

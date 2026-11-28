@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from datetime import timedelta
 
 import pytest
@@ -188,3 +189,43 @@ async def test_delete_save_fails_undoes_all(hass: HomeAssistant, zone, monkeypat
     assert "evcm_tag" in store.notifications
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PREFIX + sid)
     assert (await _rows(hass, VEHICLE_STAT), await _rows(hass, LOCATION_STAT)) == series
+
+
+async def test_delete_undo_keeps_changes_made_during_save(
+    hass: HomeAssistant, zone, monkeypatch
+) -> None:
+    """The undo puts back this delete only: a session or reading added meanwhile stays."""
+    entry = await _setup(hass, zone)
+    runtime = entry.runtime_data
+    store = runtime.store
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 5 * D
+    sid = _session(store, b, 2, 10)
+    r1 = _reading(store, "1000.0", b, ReadingKind.START, sid)
+    r2 = _reading(store, "1010.0", b + 2 * H, ReadingKind.END, sid)
+    backfill.async_write(runtime)
+    added: dict[str, str] = {}
+
+    async def fail() -> None:
+        added["live"] = _session(store, b + 2 * D, 1, 5, live=True)  # a live session ended
+        added["reading"] = _reading(store, "1020.0", b + 3 * D)
+        i = next(i for i, r in enumerate(store.meter_readings) if r.reading_id == r2)
+        store.meter_readings[i] = dataclasses.replace(store.meter_readings[i], value_kwh=1011)
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "async_save", fail)
+        with pytest.raises(OSError, match="disk full"):
+            await _delete(hass, entry, sid, dry_run=False)
+    assert store.session(sid)
+    assert store.session(added["live"])
+    assert store.reading(added["reading"])
+    assert (store.reading(r1).kind, store.reading(r1).session_id) == (ReadingKind.START, sid)
+    edited = store.reading(r2)  # edited meanwhile: kept as it is now
+    assert (edited.kind, edited.session_id, edited.value_kwh) == (
+        ReadingKind.STANDALONE,
+        None,
+        1011,
+    )
+    hours = {t: state for t, state, _ in await _rows(hass, VEHICLE_STAT)}
+    assert hours[b] == pytest.approx(5)  # the deleted session is back in the series
+    assert hours[b + 2 * D] == pytest.approx(5)  # and the live session's hour stays
