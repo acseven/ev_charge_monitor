@@ -154,6 +154,7 @@ async def test_actions_and_export(hass: HomeAssistant, zone, freezer) -> None:
     export = await _call(hass, "export_meter_readings", **base, format="tsv")
     assert export["summary"]["sessions"] == 1
     assert export["rows"][0]["status"] == "verified"
+    assert export["rows"][0]["source"] == "live"
     assert export["rows"][0]["meter_kwh"] == pytest.approx(7.4)
     lines = export["text"].splitlines()
     assert "7,400" in lines[1]  # pt: comma decimals

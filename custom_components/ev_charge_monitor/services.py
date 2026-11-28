@@ -35,7 +35,7 @@ from .importer import (
     read_history,
     replay,
 )
-from .meter import MeterLocation
+from .meter import MeterLocation, check_dict
 from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
 from .store import StoredSession
 
@@ -259,15 +259,7 @@ def _ts(call: ServiceCall) -> datetime | None:
 
 
 def _check(meter: MeterLocation, session_id: str | None) -> dict[str, Any] | None:
-    result = meter.check(session_id) if session_id else None
-    if result is None:
-        return None
-    pct = result.diff_pct
-    return {
-        "status": result.status.value,
-        "diff_kwh": float(round(result.diff_kwh, 3)),
-        "diff_pct": None if pct is None else float(round(pct, 1)),
-    }
+    return check_dict(meter.check(session_id) if session_id else None)
 
 
 async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
@@ -374,6 +366,31 @@ async def _export_meter_readings(call: ServiceCall) -> ServiceResponse:
             rows, decimal_sep=sep, lang=lang
         )
     return response
+
+
+ATTR_WINDOW = "window_min"
+MATCH_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_LOCATION): cv.string,
+        vol.Required(ATTR_START): cv.datetime,
+        vol.Required(ATTR_END): cv.datetime,
+        vol.Optional(ATTR_WINDOW, default=120): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=1440)
+        ),
+        vol.Optional("dry_run", default=True): cv.boolean,
+    }
+)
+
+
+async def _match_meter_readings(call: ServiceCall) -> ServiceResponse:
+    """Auto-match standalone readings to sessions (plan 02, section 8.2); dry run by default."""
+    meter = _meter(_runtime(call), call.data[ATTR_LOCATION])
+    start, end = dt_util.as_utc(call.data[ATTR_START]), dt_util.as_utc(call.data[ATTR_END])
+    if end <= start:
+        raise _error("end_before_start")
+    window = timedelta(minutes=call.data[ATTR_WINDOW])
+    return meter.match(start, end, window, dry_run=call.data["dry_run"])
 
 
 # ------------------------------------------------------------------------- manual session
@@ -579,6 +596,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         ("delete_meter_reading", _delete_meter_reading, DELETE_SCHEMA, SupportsResponse.NONE),
         ("set_session_meter", _set_session_meter, SET_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
         ("export_meter_readings", _export_meter_readings, EXPORT_SCHEMA, SupportsResponse.ONLY),
+        ("match_meter_readings", _match_meter_readings, MATCH_SCHEMA, SupportsResponse.OPTIONAL),
         ("add_session", _add_session, ADD_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
         ("import_sessions", _import_sessions, IMPORT_SCHEMA, SupportsResponse.OPTIONAL),
     ):

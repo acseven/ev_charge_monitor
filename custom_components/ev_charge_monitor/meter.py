@@ -50,7 +50,7 @@ from .engine.meter import (
     suggest_start,
     validate,
 )
-from .engine.models import Session, hours_between, to_utc
+from .engine.models import Session, SessionFlag, hours_between, session_source, to_utc
 from .store import StoredSession
 
 if TYPE_CHECKING:
@@ -63,6 +63,7 @@ ACTION_PREFIX = "EVCM_"
 TO_COMPLETE = "to_complete"
 ISSUE_PREFIX = "meter_divergent_"
 TAG_MAX_AGE = timedelta(days=30)
+MATCH_SLACK = timedelta(minutes=15)  # a photo a little before the end / after the start
 _NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
 
 # ponytail: notification texts in code (en + pt); move to translations if more languages come.
@@ -135,6 +136,23 @@ def priced(
     )
 
 
+def check_dict(result: CheckResult | None) -> dict[str, Any] | None:
+    """Cross-check result for an action response."""
+    if result is None:
+        return None
+    pct = result.diff_pct
+    return {
+        "status": result.status.value,
+        "diff_kwh": float(round(result.diff_kwh, 3)),
+        "diff_pct": None if pct is None else float(round(pct, 1)),
+    }
+
+
+def _quiet(rec: StoredSession) -> bool:
+    """Imported and manual sessions: no meter push and no Repairs issue (plan 02, section 7)."""
+    return bool({SessionFlag.IMPORTED, SessionFlag.MANUAL} & rec.session.flags)
+
+
 def parse_kwh(text: str | None) -> Decimal | None:
     """A typed meter value: digits with an optional "," or "." decimal part; None otherwise."""
     text = (text or "").strip()
@@ -173,8 +191,21 @@ class MeterLocation:
         self._warned_target = False
 
     # ------------------------------------------------------------------ views
-    def _metered(self, records: list[StoredSession]) -> list[StoredSession]:
-        return [r for r in records if to_utc(r.session.end or r.session.start) >= self.since]
+    def _metered(
+        self, records: list[StoredSession], with_linked: bool = False
+    ) -> list[StoredSession]:
+        """Sessions since meter mode was turned on; ``with_linked``: older ones with a reading.
+
+        Only the export takes the older ones (plan 02, 8.2: old readings meet imported
+        sessions); "to complete", reminders and the target of a reading keep the ``since`` cut.
+        """
+        linked = {r.session_id for r in self.store.readings(self.id)} if with_linked else set()
+        return [
+            r
+            for r in records
+            if to_utc(r.session.end or r.session.start) >= self.since
+            or r.session.session_id in linked
+        ]
 
     def sessions(self) -> list[StoredSession]:
         """Finished sessions at this location since meter mode was turned on."""
@@ -197,6 +228,11 @@ class MeterLocation:
             return TO_COMPLETE
         return rec.meter_mark.value
 
+    def divergent(self) -> list[StoredSession]:
+        """Divergent live sessions here (Repairs issues), older ones with readings included."""
+        records = self.store.query(location_ids={self.id})
+        return [r for r in records if r.meter_mark is MeterMark.DIVERGENT and not _quiet(r)]
+
     def to_complete(self) -> list[StoredSession]:
         """Finished sessions with a missing reading."""
         return [r for r in self.sessions() if self.status(r) == TO_COMPLETE]
@@ -210,7 +246,7 @@ class MeterLocation:
         records = self.store.query(
             location_ids={self.id}, start=start, end=end, live_only=live_only
         )
-        for rec in self._metered(records):
+        for rec in self._metered(records, with_linked=True):
             s = rec.session
             meter = self.meter_kwh(s.session_id)
             check = None if meter is None else cross_check(meter, s.energy_kwh, self.thresholds)
@@ -224,6 +260,7 @@ class MeterLocation:
                     diff_pct=None if check is None else check.diff_pct,
                     cost=None if s.cost is None else s.cost.total,
                     status=self.status(rec),
+                    source=session_source(s),
                 )
             )
         return out
@@ -359,6 +396,107 @@ class MeterLocation:
         self.store.meter_readings.remove(reading)
         self.changed(reading.session_id)
 
+    def match(
+        self, start: datetime, end: datetime, window: timedelta, dry_run: bool = True
+    ) -> dict[str, Any]:
+        """Link standalone readings in ``[start, end)`` to the one session near them (8.2).
+
+        Start candidate: session start in ``[ts - window, ts + 15 min]``; end candidate: session
+        end in ``[ts - 15 min, ts + window]``. A link needs exactly one candidate, no reading of
+        that kind on the session, and no other reading of the call on the same candidate.
+        A session that is both a start and an end candidate counts once, as the nearer one.
+
+        Reason of a reading that is not linked, first that applies: ``no_candidate``,
+        ``several_candidates``, ``has_reading`` (the session has a reading of that kind),
+        ``same_candidate`` (another reading with a single candidate claims the same one; a
+        reading with several candidates claims nothing), else the validation key. Each linked
+        item has ``check``: the cross-check once the session has both readings, else None.
+        """
+        lo, hi = to_utc(start), to_utc(end)
+        loose = sorted(
+            (
+                r
+                for r in self.store.readings(self.id)
+                if r.kind is ReadingKind.STANDALONE and lo <= to_utc(r.ts) < hi
+            ),
+            key=lambda r: to_utc(r.ts),
+        )
+        # ponytail: O(readings × sessions); fine for years of one location.
+        done = [r.session for r in self.store.query(location_ids={self.id}) if r.session.end]
+        found: dict[str, list[tuple[str, ReadingKind]]] = {}
+        for r in loose:
+            ts = to_utc(r.ts)
+            found[r.reading_id] = cands = []
+            for s in done:
+                a, b = to_utc(s.start), to_utc(s.end or s.start)
+                kinds = []
+                if ts - window <= a <= ts + MATCH_SLACK:
+                    kinds.append((abs(ts - a), ReadingKind.START))
+                if ts - MATCH_SLACK <= b <= ts + window:
+                    kinds.append((abs(ts - b), ReadingKind.END))
+                # A session shorter than the window holds both: the nearer end wins (tie: both).
+                if len(kinds) == 2 and kinds[0][0] != kinds[1][0]:
+                    kinds = [min(kinds)]
+                cands += [(s.session_id, kind) for _, kind in kinds]
+        claims = [c[0] for c in found.values() if len(c) == 1]
+        history = self._history()
+        linked: list[dict[str, Any]] = []
+        not_linked: list[dict[str, Any]] = []
+        links: Pending = []
+        for r in loose:
+            cands = found[r.reading_id]
+            item: dict[str, Any] = {
+                "reading_id": r.reading_id,
+                "ts": dt_util.as_local(r.ts).isoformat(),
+                "candidates": [{"session_id": sid, "kind": k.value} for sid, k in cands],
+            }
+            reason = None
+            if not cands:
+                reason = "no_candidate"
+            elif len(cands) > 1:
+                reason = "several_candidates"
+            elif self.store.session_reading(*cands[0]) is not None:
+                reason = "has_reading"
+            elif claims.count(cands[0]) > 1:
+                reason = "same_candidate"
+            if reason is None:
+                sid, kind = cands[0]
+                new = dataclasses.replace(r, kind=kind, session_id=sid)
+                try:
+                    item["warnings"] = validate(new, history, self._car_kwh(sid), self.thresholds)
+                except MeterError as err:
+                    reason = err.key
+                else:
+                    history = [new if h.reading_id == r.reading_id else h for h in history]
+                    links.append((new, r))
+                    linked.append(item | {"session_id": sid, "kind": kind.value})
+                    continue
+            not_linked.append(item | {"reason": reason})
+        by_ts = sorted(history, key=lambda h: to_utc(h.ts))
+        for item in linked:
+            sid = item["session_id"]
+            pair = {h.kind: h for h in by_ts if h.session_id == sid}  # latest of each kind
+            first, last = pair.get(ReadingKind.START), pair.get(ReadingKind.END)
+            car = self._car_kwh(sid)
+            item["check"] = (
+                None
+                if first is None or last is None or car is None
+                else check_dict(cross_check(last.value_kwh - first.value_kwh, car, self.thresholds))
+            )
+        if not dry_run and links:
+            sessions = {new.session_id for new, _ in links}
+            before = {sid: self.meter_kwh(sid) for sid in sessions if sid}
+            for new, old in links:
+                self.store.meter_readings[self.store.meter_readings.index(old)] = new
+            for sid, value in before.items():
+                self.changed(sid, value)
+        return {
+            "dry_run": dry_run,
+            "linked": linked,
+            "not_linked": not_linked,
+            "counts": {"linked": len(linked), "not_linked": len(not_linked)},
+        }
+
     def accept(self, session_id: str) -> bool:
         """Mark a divergent session as accepted; False (no change) when it is not divergent."""
         if (rec := self.store.session(session_id)) is None:
@@ -393,6 +531,7 @@ class MeterLocation:
         return cross_check(meter, rec.session.energy_kwh, self.thresholds)
 
     def _evaluate(self, session_id: str, before: Decimal | None) -> CheckResult | None:
+        """Mark, cost and alerts; an imported or manual session gets no push and no issue (7)."""
         if (rec := self.store.session(session_id)) is None:
             return None  # session in progress: checked at its end
         meter = self.meter_kwh(session_id)
@@ -407,6 +546,8 @@ class MeterLocation:
         if rec.meter_mark in (MeterMark.DIVERGENT, MeterMark.ACCEPTED) and meter == before:
             return result  # same values: no repeat push, "accepted" stays (finding 12)
         rec.meter_mark = MeterMark.DIVERGENT
+        if _quiet(rec):
+            return result
         self._send(
             "check",
             session_id,
@@ -449,9 +590,8 @@ class MeterLocation:
             sent = dt_util.parse_datetime(info.get("ts") or "")
             if sent is None or now - to_utc(sent) > TAG_MAX_AGE:
                 self.store.notifications.pop(tag)
-        for rec in self.sessions():
-            sid = rec.session.session_id
-            if rec.meter_mark is MeterMark.DIVERGENT and (result := self.check(sid)):
+        for rec in self.divergent():
+            if result := self.check(rec.session.session_id):
                 self._issue(rec, result)
         self.store.schedule_save()
         self._refresh_persistent()
@@ -647,8 +787,7 @@ def async_sync_meters(runtime: EvRuntime) -> None:
         ISSUE_PREFIX + rec.session.session_id
         for meter in runtime.meters.values()
         if meter.repairs
-        for rec in meter.sessions()
-        if rec.meter_mark is MeterMark.DIVERGENT
+        for rec in meter.divergent()
     }
     for domain, issue_id in list(ir.async_get(hass).issues):
         if domain == DOMAIN and issue_id.startswith(ISSUE_PREFIX) and issue_id not in keep:

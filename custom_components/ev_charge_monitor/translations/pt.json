@@ -354,6 +354,27 @@
         }
       }
     },
+    "match_meter_readings": {
+      "name": "Associar leituras do contador",
+      "description": "Associa as leituras avulsas de um local com contador num período à única sessão que começa ou acaba perto de cada leitura. Primeiro em simulação.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada EV Charge and Monitoring."
+        },
+        "location": { "name": "Local", "description": "O local com contador (dispositivo)." },
+        "start": { "name": "Início", "description": "Primeira hora de leitura do período." },
+        "end": { "name": "Fim", "description": "Fim do período (não incluído)." },
+        "window_min": {
+          "name": "Janela",
+          "description": "Minutos entre a leitura e o início (antes) ou o fim (depois) da sessão."
+        },
+        "dry_run": {
+          "name": "Simulação",
+          "description": "Devolver as associações sem as guardar."
+        }
+      }
+    },
     "add_session": {
       "name": "Adicionar sessão",
       "description": "Guarda à mão uma sessão de carregamento passada. Não altera os sensores ao vivo e não envia notificações.",

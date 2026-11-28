@@ -79,7 +79,7 @@ count twice.
 | `ev_charge_monitor.add_session` | Stores one past session by hand. |
 | `ev_charge_monitor.get_sessions` | Returns the sessions that match the filters, with totals. |
 
-Meter locations have more actions (add, edit, delete and export readings). See
+Meter locations have more actions (add, edit, delete, match and export readings). See
 [docs/configuration.md](docs/configuration.md#actions).
 
 ## Privacy
