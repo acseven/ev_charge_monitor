@@ -406,10 +406,21 @@
         "periods": { "name": "Períodos", "description": "Fontes por tempo: lista de itens com from, to, power_entity (obrigatório), status_entity, plug_entity, soc_entity, tracker_entity, charging_values, plug_connected, plug_disconnected, start_confirm_min, end_after_min. Os ids das entidades só são lidos, nunca guardados nem devolvidos." },
         "dry_run": { "name": "Simulação", "description": "Só mostra o que uma importação daria; não guarda nada. Use false para guardar as sessões novas." }
       }
+    },
+    "delete_session": {
+      "name": "Apagar sessão",
+      "description": "Apaga uma sessão importada ou manual. As leituras do contador voltam a ficar soltas (a hora e o valor ficam). As estatísticas de energia do veículo e do local são refeitas. Uma sessão ao vivo não pode ser apagada. Uma simulação não muda nada.",
+      "fields": {
+        "config_entry_id": { "name": "Entrada da integração", "description": "A entrada EV Charge and Monitoring." },
+        "session_id": { "name": "Sessão", "description": "Id da sessão (de get_sessions)." },
+        "dry_run": { "name": "Simulação", "description": "Só mostra o que um apagamento mudaria. Use false para apagar." }
+      }
     }
   },
   "exceptions": {
     "unknown_vehicle": { "message": "O dispositivo não é um veículo desta entrada." },
+    "session_not_found": { "message": "Nenhuma sessão guardada tem este id." },
+    "session_is_live": { "message": "Uma sessão ao vivo não pode ser apagada. Só sessões importadas e manuais." },
     "unknown_location": { "message": "Local desconhecido: {location}." },
     "end_before_start": { "message": "A data de fim é anterior à data de início." },
     "reading_below_previous": {

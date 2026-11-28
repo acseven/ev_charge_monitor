@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
+import logging
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -12,6 +14,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import service
 from homeassistant.util import dt as dt_util
 
@@ -35,9 +38,11 @@ from .importer import (
     read_history,
     replay,
 )
-from .meter import MeterLocation, check_dict
+from .meter import ISSUE_PREFIX, MeterLocation, check_dict
 from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
 from .store import StoredSession
+
+_LOGGER = logging.getLogger(__name__)
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_VEHICLE = "vehicle"
@@ -581,6 +586,90 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
     return response
 
 
+DELETE_SESSION_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_SESSION_ID): cv.string,
+        vol.Optional(ATTR_DRY_RUN, default=True): cv.boolean,
+    }
+)
+
+
+async def _delete_session(call: ServiceCall) -> ServiceResponse:
+    """Delete one imported or manual session; its meter readings become standalone again.
+
+    The vehicle and location series are cleared and rebuilt from the Store: an hour that only
+    this session filled has no row in a rebuild, so a plain write would keep its old value.
+    """
+    runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
+    store = runtime.store
+    if (rec := store.session(sid)) is None:
+        raise _error("session_not_found")
+    if SessionFlag.IMPORTED not in rec.session.flags:
+        raise _error("session_is_live")  # live sessions are the detector's record
+    if runtime.import_lock.locked():
+        raise _error("import_in_progress")
+    linked = [r for r in store.meter_readings if r.session_id == sid]
+    series = backfill.session_series(runtime.entry, rec)
+    response = {
+        "dry_run": call.data[ATTR_DRY_RUN],
+        "session": session_row(runtime, rec, call.hass.config.currency),
+        "readings": [
+            {
+                "reading_id": r.reading_id,
+                "ts": dt_util.as_local(r.ts).isoformat(),
+                "value_kwh": float(r.value_kwh),
+                "kind": r.kind.value,
+            }
+            for r in linked
+        ],
+        "statistics": series,
+    }
+    if response["dry_run"]:
+        return response
+    store.sessions.remove(rec)
+    freed: dict[str, tuple[Any, Any]] = {}  # reading id: (linked, standalone)
+    for i, r in enumerate(store.meter_readings):
+        if r.session_id == sid:
+            store.meter_readings[i] = dataclasses.replace(
+                r, kind=ReadingKind.STANDALONE, session_id=None
+            )
+            freed[r.reading_id] = (r, store.meter_readings[i])
+    # Clear and full write are queued (FIFO in the recorder) before the save can be cancelled:
+    # the series always match the sessions in memory. A rebuild at setup only writes.
+    backfill.async_clear(call.hass, series)
+    backfill.async_write(runtime)
+    try:
+        await store.async_save()
+    except BaseException:  # not saved (cancel included): undo this delete only, rebuild again
+        store.add_session(rec, save=False)  # what changed during the await stays
+        for i, r in enumerate(store.meter_readings):
+            if (pair := freed.pop(r.reading_id, None)) is None:
+                continue
+            if r is pair[1]:
+                store.meter_readings[i] = pair[0]
+            else:
+                _LOGGER.debug("Undo of delete: reading %s edited meanwhile, kept", r.reading_id)
+        for reading_id in freed:
+            _LOGGER.debug("Undo of delete: reading %s removed meanwhile", reading_id)
+        backfill.async_clear(call.hass, series)
+        backfill.async_write(runtime)
+        raise
+    # Saved: only now drop the pushes and the Repairs issue (nothing here to undo).
+    meter = runtime.meters.get(rec.session.location_id or "")
+    if meter is not None:
+        meter.clear_pushes(sid)
+    for tag in [t for t, info in store.notifications.items() if info.get("session_id") == sid]:
+        del store.notifications[tag]  # a location that is no longer a meter: no target
+    ir.async_delete_issue(call.hass, DOMAIN, ISSUE_PREFIX + sid)  # from an older version
+    if meter is not None:
+        meter.changed(None)  # saves the tags; persistent notification and entities
+    else:
+        store.schedule_save()
+        runtime.async_notify()
+    return response
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
     hass.services.async_register(
@@ -599,6 +688,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         ("match_meter_readings", _match_meter_readings, MATCH_SCHEMA, SupportsResponse.OPTIONAL),
         ("add_session", _add_session, ADD_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
         ("import_sessions", _import_sessions, IMPORT_SCHEMA, SupportsResponse.OPTIONAL),
+        ("delete_session", _delete_session, DELETE_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
     ):
         hass.services.async_register(
             DOMAIN, name, handler, schema=schema, supports_response=response

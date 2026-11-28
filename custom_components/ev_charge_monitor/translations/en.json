@@ -390,10 +390,21 @@
         "periods": { "name": "Periods", "description": "Sources by time: a list of items with from, to, power_entity (required), status_entity, plug_entity, soc_entity, tracker_entity, charging_values, plug_connected, plug_disconnected, start_confirm_min, end_after_min. Entity ids are only read, never stored or returned." },
         "dry_run": { "name": "Dry run", "description": "Only show what an import would give; store nothing. Set to false to store the new sessions." }
       }
+    },
+    "delete_session": {
+      "name": "Delete session",
+      "description": "Deletes one imported or manual session. Its meter readings become standalone again (time and value stay). The energy statistics of its vehicle and location are rebuilt. A live session cannot be deleted. A dry run changes nothing.",
+      "fields": {
+        "config_entry_id": { "name": "Integration entry", "description": "The EV Charge and Monitoring entry." },
+        "session_id": { "name": "Session", "description": "Session id (from get_sessions)." },
+        "dry_run": { "name": "Dry run", "description": "Only show what a delete would change. Set to false to delete." }
+      }
     }
   },
   "exceptions": {
     "unknown_vehicle": { "message": "The device is not a vehicle of this entry." },
+    "session_not_found": { "message": "No stored session has this id." },
+    "session_is_live": { "message": "A live session cannot be deleted. Only imported and manual sessions can." },
     "unknown_location": { "message": "Unknown location: {location}." },
     "end_before_start": { "message": "The end date is before the start date." },
     "reading_below_previous": {
