@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from homeassistant.components import persistent_notification
@@ -29,7 +30,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, State
 
 from .backfill import session_hours
-from .const import DOMAIN, LOCATION_UNKNOWN
+from .const import DOMAIN, LOCATION_UNKNOWN, SUBENTRY_LOCATION
 from .engine.detector import DetectorConfig
 from .engine.history import (
     TICK,
@@ -38,7 +39,7 @@ from .engine.history import (
     import_periods,
     unsupported_rows,
 )
-from .engine.models import Session, SessionFlag, to_utc
+from .engine.models import Session, SessionFlag, avg_kw, implausible, to_utc
 from .runtime import EvRuntime, VehicleRuntime
 from .store import StoredSession
 
@@ -336,13 +337,34 @@ def import_response(
     row: Any,
     *,
     dry_run: bool,
-) -> tuple[dict[str, Any], list[StoredSession]]:
-    """The response (counts, kWh, cost, skipped rows, overlaps, gaps) and the new records.
+    limits: tuple[Decimal, Decimal],
+) -> tuple[dict[str, Any], list[StoredSession], list[StoredSession]]:
+    """The response (counts, kWh, cost, skipped rows, overlaps, gaps), new and flagged records.
 
     Cost: today's price of the location, flag ``price_today`` (Q7.8). Stores nothing.
+    ``limits``: max average kW at a configured location, and at ``other`` / ``unknown``. A new
+    session above it gets ``implausible``; so does a stored imported duplicate that is not yet
+    flagged or confirmed (returned as the third list, flagged by the caller on a real run).
     """
     start, end = window
-    items, new = [], []
+    items, new, existing, flagged = [], [], [], []
+    configured = runtime.subentries(SUBENTRY_LOCATION)
+    skip = {SessionFlag.MANUAL, SessionFlag.IMPLAUSIBLE, SessionFlag.CONFIRMED}  # never checked
+
+    def limit(s: Session) -> Decimal:
+        return limits[0] if s.location_id in configured else limits[1]
+
+    def listed(s: Session, **extra: Any) -> dict[str, Any]:
+        kw = avg_kw(s)
+        return {
+            "session_id": s.session_id,
+            "start": s.start.isoformat(),
+            "energy_kwh": float(round(s.energy_kwh, 3)),
+            "avg_kw": None if kw is None else float(round(kw, 1)),
+            "max_kw": float(limit(s)),
+            **extra,
+        }
+
     # ponytail: the overlap check scans the Store per session (sessions x stored); index by
     # vehicle and start if imports of thousands of sessions get slow.
     for s, fix, hours in zip(result.sessions, result.fixes, result.hours, strict=True):
@@ -354,9 +376,33 @@ def import_response(
             s.flags.add(SessionFlag.PRICE_TODAY)
         rec = StoredSession(vehicle.id, s, price, hours=hours)
         dup = runtime.store.overlapping(vehicle.id, s.start, s.end or s.start)
-        items.append(row(rec) | {"duplicate_of": dup.session.session_id if dup else None})
         if dup is None:
+            if implausible(s, limit(s)):
+                s.flags.add(SessionFlag.IMPLAUSIBLE)
+                flagged.append(listed(s, existing=False))
             new.append(rec)
+        else:
+            d = dup.session
+            if (
+                SessionFlag.IMPORTED in d.flags
+                and not skip & d.flags
+                and dup not in existing
+                and implausible(d, limit(d))
+            ):
+                existing.append(dup)
+                flagged.append(listed(d, existing=True))
+            # The row shows the flag only when the stored session has it or gets it now.
+            if SessionFlag.IMPLAUSIBLE in d.flags or dup in existing:
+                s.flags.add(SessionFlag.IMPLAUSIBLE)
+        kw = avg_kw(s)
+        items.append(
+            row(rec)
+            | {
+                "duplicate_of": dup.session.session_id if dup else None,
+                "avg_kw": None if kw is None else float(round(kw, 1)),
+                "max_kw": float(limit(s)),
+            }
+        )
     fresh = [i for i in items if i["duplicate_of"] is None]
     sessions = result.sessions
     response = {
@@ -371,23 +417,31 @@ def import_response(
             "duplicates": len(items) - len(fresh),
             "energy_kwh": round(sum(i["energy_kwh"] for i in items), 3),
             "new_energy_kwh": round(sum(i["energy_kwh"] for i in fresh), 3),
+            "counted_energy_kwh": round(
+                sum(i["energy_kwh"] for i in fresh if SessionFlag.IMPLAUSIBLE not in i["flags"]), 3
+            ),
+            "implausible_new": sum(not f["existing"] for f in flagged),
+            "implausible_existing": sum(f["existing"] for f in flagged),
             "with_gaps": sum(SessionFlag.GAPS in s.flags for s in sessions),
             "gaps_min": round(sum(float(s.gaps_min) for s in sessions), 1),
             "skipped_rows": sum(sum(p["skipped_rows"].values()) for p in result.periods),
         },
+        "implausible": flagged,
     }
-    return response, new
+    return response, new, existing
 
 
 # ponytail: texts in code (en + pt), as in meter.py; move to translations if more languages come.
 _TEXT = {
     "en": (
         "Sessions imported",
-        "{new} session(s) imported, {kwh} kWh. {skipped} skipped (already stored).",
+        "{new} session(s) imported, {kwh} kWh counted. {skipped} skipped (already stored).",
+        " Implausible (not counted): {new} new, {existing} already stored.",
     ),
     "pt": (
         "Sessões importadas",
-        "{new} sessão(ões) importada(s), {kwh} kWh. {skipped} ignorada(s) (já guardadas).",
+        "{new} sessão(ões) importada(s), {kwh} kWh contados. {skipped} ignorada(s) (já guardadas).",
+        " Implausíveis (não contadas): {new} nova(s), {existing} já guardada(s).",
     ),
 }
 
@@ -401,10 +455,14 @@ def notify_import(
     a persistent notification.
     """
     lang = "pt" if (hass.config.language or "").startswith("pt") else "en"
-    title, message = _TEXT[lang]
+    title, message, extra = _TEXT[lang]
     message = message.format(
-        new=totals["new"], kwh=totals["new_energy_kwh"], skipped=totals["duplicates"]
+        new=totals["new"], kwh=totals["counted_energy_kwh"], skipped=totals["duplicates"]
     )
+    if totals["implausible_new"] or totals["implausible_existing"]:
+        message += extra.format(
+            new=totals["implausible_new"], existing=totals["implausible_existing"]
+        )
     targets = {
         m.notify_target: m
         for lid, m in runtime.meters.items()

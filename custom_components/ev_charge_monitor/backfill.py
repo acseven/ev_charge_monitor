@@ -23,7 +23,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, SUBENTRY_LOCATION, SUBENTRY_VEHICLE
 from .engine.history import split_hours, spread_hours
-from .engine.models import Session
+from .engine.models import Session, counts
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -88,6 +88,8 @@ def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
         sid: sub for sid, sub in runtime.entry.subentries.items() if sub.subentry_type in _KINDS
     }
     for rec in runtime.store.sessions:
+        if not counts(rec.session):
+            continue  # implausible: out of the statistics until accepted
         for hour, kwh in _hours(rec).items():
             for sid in (rec.vehicle_id, rec.session.location_id):
                 if sid in subs:

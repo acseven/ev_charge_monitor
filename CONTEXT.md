@@ -21,6 +21,8 @@ Use these terms in code, docs, issues and UI copy. Portuguese UI terms in bracke
 | **Verified** [Verificada] | Cross-check result inside the thresholds. |
 | **Divergent** [Divergente] | Cross-check result outside the thresholds, or meter below car. |
 | **Accepted** [Aceite] | A divergent session that the user accepted as correct. |
+| **Implausible** [Implausível] | An imported session whose average power is above the import limit (default 22 kW at a location, 250 kW elsewhere). Stored, but not counted. |
+| **Confirmed** [Confirmada] | An implausible session that the user accepted with `accept_session`. It counts, and is never marked implausible again. |
 | **Losses** [Perdas] | (meter energy − car energy) / car energy. |
 | **Meter swap** [Troca de contador] | A reading lower than the previous one, accepted because the meter changed. |
 | **Source status** | Health of the car entities: `ok`, `no_power`, `no_status`, `no_tariff`. |
