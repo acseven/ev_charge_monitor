@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_mock_service
 
 from custom_components.ev_charge_monitor.const import DOMAIN
-from custom_components.ev_charge_monitor.engine.meter import MeterMark, ReadingKind
+from custom_components.ev_charge_monitor.engine.meter import MeterMark, ReadingKind, Thresholds
 from custom_components.ev_charge_monitor.meter import ISSUE_PREFIX
 
 from .conftest import LOCATION_ID
@@ -101,5 +101,6 @@ async def test_default_three_pct_explicit_zero_kept(hass: HomeAssistant, zone) -
     entry = await _setup(hass, zone)
     assert "check_below_pct" not in entry.subentries[LOCATION_ID].data["meter"]
     assert entry.runtime_data.meters[LOCATION_ID].thresholds.below_pct == 3
+    assert Thresholds().below_pct == 3  # the engine default is the same
     await _set_below(hass, entry, 0)
     assert entry.runtime_data.meters[LOCATION_ID].thresholds.below_pct == 0

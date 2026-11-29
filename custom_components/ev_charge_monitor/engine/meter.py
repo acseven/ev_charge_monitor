@@ -15,6 +15,7 @@ from typing import Any
 from .models import dec_from_str, dt_from_str, dt_to_str, to_utc
 
 DEFAULT_CHECK_PCT = Decimal(20)
+DEFAULT_CHECK_BELOW_PCT = Decimal(3)  # as const.DEFAULT_CHECK_BELOW_PCT
 MAX_KWH = Decimal(10_000_000)  # same as the dashboard box max
 
 
@@ -111,7 +112,7 @@ class Thresholds:
     pct: Decimal = DEFAULT_CHECK_PCT
     abs_kwh: Decimal | None = None
     tolerance_kwh: Decimal = Decimal(0)
-    below_pct: Decimal = Decimal(0)
+    below_pct: Decimal = DEFAULT_CHECK_BELOW_PCT
 
 
 @dataclass(frozen=True, slots=True)

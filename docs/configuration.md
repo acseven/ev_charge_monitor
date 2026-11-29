@@ -35,8 +35,9 @@ not count until it is accepted. An import, a manual session or a delete changes 
 external statistic, not these sensors: they count an imported session in the hour of the import,
 and a deleted session lowers them.
 
-**Losses this month** is (meter - car) / car, in %, with 1 decimal. When the meter shows less
-than the car, the sensor shows 0; the export keeps the negative value.
+**Losses this month** is (meter energy − car energy) / car energy, in %, with 1 decimal, for
+sessions with both readings. When the meter shows less than the car, the sensor shows 0; the
+export keeps the negative value.
 
 ### Own meter (manual reading)
 

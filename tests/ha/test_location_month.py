@@ -108,6 +108,21 @@ async def test_meter_month_losses_not_negative(hass: HomeAssistant, zone, freeze
     assert export["summary"]["losses_pct"] == -3.3
 
 
+async def test_meter_month_losses_unknown_without_complete_session(
+    hass: HomeAssistant, zone, freezer
+) -> None:
+    """A session with only a start reading: no losses to compute, the state is unknown."""
+    freezer.move_to("2026-11-20 12:00:00+00:00")
+    entry = await _meter_setup(hass, zone)
+    store = entry.runtime_data.store
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 2 * H
+    sid = _session(store, b, 1, 3)
+    _reading(store, "1000.0", b, ReadingKind.START, sid)
+    entry.runtime_data.meters[LOCATION_ID].changed(None)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "meter_month_losses").state == "unknown"
+
+
 async def test_meter_month_losses_rounded(hass: HomeAssistant, zone, freezer) -> None:
     """A positive loss: rounded to 1 decimal in the state, not only in the frontend."""
     freezer.move_to("2026-11-20 12:00:00+00:00")
