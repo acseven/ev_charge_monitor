@@ -28,6 +28,11 @@ location **Energy this month** sensor, not both. A charge that spans midnight at
 month counts in the month in which it started: the location month sensors stop counting it at
 the rollover, and the export and the statistics put all of it in the old month.
 
+The vehicle sensors **Energy this month**, **Cost this month**, **Total energy** and **Total cost**
+also include all sessions of that vehicle (live, imported and manual); an implausible session does
+not count until it is accepted. An import, a manual session or a delete changes them at once, so
+**Total energy** can go down (state class `total`).
+
 ### Own meter (manual reading)
 
 For a location with its own energy meter, the integration asks for the start and end readings of

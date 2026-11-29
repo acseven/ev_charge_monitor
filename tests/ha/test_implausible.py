@@ -14,6 +14,7 @@ from custom_components.ev_charge_monitor.engine.models import SessionFlag
 
 from .conftest import LOCATION_ID
 from .test_add_session import _month
+from .test_add_session import _totals as _vehicle
 from .test_backfill import LOCATION_STAT, VEHICLE_STAT, _rows
 from .test_import import _dry_run, _history, _imported_notes, _setup
 
@@ -69,6 +70,7 @@ async def test_real_import_then_accept(hass: HomeAssistant, zone, freezer) -> No
     vehicle_kwh = sum(r[1] for r in await _rows(hass, VEHICLE_STAT))
     assert vehicle_kwh == pytest.approx(3.5, abs=0.05)  # the away session only
     assert _month(hass)[2] == 0
+    assert _vehicle(hass)[0] == pytest.approx(3.5, abs=0.05)  # vehicle total: away only
     totals = await _totals(hass, entry)
     assert totals["sessions"] == 1
     assert totals["energy_kwh"] == pytest.approx(3.5, abs=0.05)
@@ -84,6 +86,7 @@ async def test_real_import_then_accept(hass: HomeAssistant, zone, freezer) -> No
     assert "implausible" not in row["flags"]
     assert sum(r[1] for r in await _rows(hass, LOCATION_STAT)) == pytest.approx(7, abs=0.05)
     assert _month(hass)[2] == 1
+    assert _vehicle(hass)[0] == pytest.approx(10.5, abs=0.05)  # accepted: counts, no car sample
     assert (await _totals(hass, entry))["sessions"] == 2
 
     again = await _dry_run(hass, entry, vehicle, dry_run=False, max_kw=5)

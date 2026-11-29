@@ -90,6 +90,20 @@ async def test_meter_month_counts_imported_sessions(hass: HomeAssistant, zone, f
     assert _month(hass)[::2] == pytest.approx((5, 1))
 
 
+async def test_meter_month_losses_rounded(hass: HomeAssistant, zone, freezer) -> None:
+    """Meter below the car: a negative loss, shown with 1 decimal in the state too."""
+    freezer.move_to("2026-11-20 12:00:00+00:00")
+    entry = await _meter_setup(hass, zone)
+    store = entry.runtime_data.store
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 2 * H
+    sid = _session(store, b, 1, 3)
+    _reading(store, "1000.0", b, ReadingKind.START, sid)
+    _reading(store, "1002.9", b + H, ReadingKind.END, sid)
+    entry.runtime_data.meters[LOCATION_ID].changed(None)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "meter_month_losses").state == "-3.3"  # not -3.333...
+
+
 async def test_live_refresh_is_throttled(hass: HomeAssistant, zone, freezer) -> None:
     """Many car updates in a short time: the location entities update once per 30 s."""
     entry = make_entry()

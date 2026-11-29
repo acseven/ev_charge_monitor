@@ -126,7 +126,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         key="total_energy",
         translation_key="total_energy",
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,  # a delete or an implausible import can lower it
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
         value_fn=lambda v: v.totals()[0],
@@ -204,11 +204,14 @@ def _month_sessions(runtime: EvRuntime, location_id: str) -> list[Session]:
     return [r.session for r in stored if counts(r.session)] + live
 
 
-def _meter_month(key: str) -> Callable[[EvRuntime, str, MeterLocation | None], Any]:
+def _meter_month(
+    key: str, decimals: int | None = None
+) -> Callable[[EvRuntime, str, MeterLocation | None], Any]:
     def value(runtime: EvRuntime, location_id: str, meter: MeterLocation | None) -> Any:
         assert meter is not None
         rows = meter.rows(start=to_utc(month_start(dt_util.utcnow())))
-        return month_summary(rows)[key]
+        result = month_summary(rows)[key]
+        return result if decimals is None or result is None else round(result, decimals)
 
     return value
 
@@ -259,7 +262,7 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         suggested_display_precision=1,
         meter_only=True,
-        value_fn=_meter_month("losses_pct"),
+        value_fn=_meter_month("losses_pct", 1),  # as the export
     ),
     EvLocationSensorDescription(
         key="meter_divergent",
@@ -335,16 +338,11 @@ class EvSensor(EvVehicleEntity, SensorEntity):
     """Value computed by the description from the VehicleRuntime."""
 
     entity_description: EvSensorDescription
-    _floor: Decimal | None = None  # total_increasing never reports less in one run
 
     @property
     def native_value(self) -> Any:
         """Current value."""
-        value = self.entity_description.value_fn(self.vehicle)
-        if self.entity_description.state_class is SensorStateClass.TOTAL_INCREASING:
-            self._floor = value if self._floor is None else max(self._floor, value)
-            return self._floor
-        return value
+        return self.entity_description.value_fn(self.vehicle)
 
     @property
     def native_unit_of_measurement(self) -> str | None:
