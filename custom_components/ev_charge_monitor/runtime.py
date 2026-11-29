@@ -72,7 +72,7 @@ from .engine.detector import (
     Sample,
     SessionDetector,
 )
-from .engine.models import Session, SessionFlag, to_utc
+from .engine.models import Session, SessionFlag, counts, to_utc
 from .meter import MeterLocation, priced
 from .store import EvStore, StoredSession
 
@@ -127,7 +127,7 @@ class EvRuntime:
 
     @callback
     def async_notify(self) -> None:
-        """Tell the location entities to update."""
+        """Tell the location entities and the vehicle entities to update."""
         for listener in list(self._listeners):
             listener()
 
@@ -423,10 +423,11 @@ class VehicleRuntime:
     def totals(self, since: datetime | None = None) -> tuple[Decimal, Decimal]:
         """(kWh, cost) of finished sessions started at or after ``since``, plus the live one.
 
-        The live session counts only once it is above the minimum session energy, so a
-        discarded session never makes a total go down.
+        Finished: live, imported and manual, as the location sensors; an implausible one does
+        not count. The live session counts only once it is above the minimum session energy,
+        so a discarded session never makes a total go down.
         """
-        sessions = [r.session for r in self.history()]
+        sessions = [r.session for r in self.history(live_only=False) if counts(r.session)]
         live = self.live()
         if live is not None and live.energy_kwh >= self.detector.config.min_session_kwh:
             sessions.append(live)

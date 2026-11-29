@@ -75,9 +75,9 @@ detection settings and the own-meter setup are in [docs/configuration.md](docs/c
 
 Imported, manual and live sessions go into one external statistic per vehicle
 (`ev_charge_monitor:vehicle_<id>_energy`) and per location
-(`ev_charge_monitor:location_<id>_energy`). In the Energy dashboard, use the external statistic
-**or** the vehicle's **Total energy** sensor, not both: live sessions are in both, so they would
-count twice.
+(`ev_charge_monitor:location_<id>_energy`). In the Energy dashboard, use only the external
+statistic, not the vehicle's **Total energy** sensor: the vehicle sensors count an imported
+session in the hour of the import, and a deleted session lowers them.
 
 ## Actions
 

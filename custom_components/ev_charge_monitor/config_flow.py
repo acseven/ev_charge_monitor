@@ -320,7 +320,7 @@ class LocationFlow(_SubentryFlow):
         }
 
     def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
-        # Locations saved before the "below" option: pre-fill its default (0 %).
+        # Locations saved before the "below" option: pre-fill its default (3 %).
         meter = {CONF_CHECK_BELOW_PCT: DEFAULT_CHECK_BELOW_PCT, **data.get(CONF_METER, {})}
         return data | {CONF_METER: meter}
 

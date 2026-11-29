@@ -20,7 +20,7 @@ from custom_components.ev_charge_monitor.engine.models import SessionFlag
 from custom_components.ev_charge_monitor.meter import ISSUE_PREFIX
 
 from .conftest import LOCATION_ID, charge, set_car
-from .test_add_session import _month, _snapshot
+from .test_add_session import _month, _snapshot, _totals
 from .test_backfill import LOCATION_STAT, VEHICLE_STAT, _continuous, _rows
 from .test_import import DAY1, _dry_run, _history
 from .test_import import _setup as _import_setup
@@ -89,7 +89,8 @@ async def test_delete_imported_session(hass: HomeAssistant, zone) -> None:
     assert [r.session_id for r in meter.rows()] == [other]
     listed = await _call(hass, "get_sessions", config_entry_id=entry.entry_id)
     assert sid not in {s["session_id"] for s in listed["sessions"]}
-    assert _snapshot(hass) == states  # vehicle sensors do not change
+    assert _snapshot(hass) == states  # session sensors do not change
+    assert _totals(hass)[0] == pytest.approx(10)  # the other session only
     assert _month(hass)[::2] == pytest.approx((10, 1))  # the location month total goes down
 
     with pytest.raises(ServiceValidationError) as err:

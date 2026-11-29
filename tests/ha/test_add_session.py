@@ -1,4 +1,4 @@
-"""add_session (plan 02, slice 2): manual past sessions; live sensors never move."""
+"""add_session (plan 02, slice 2): manual past sessions; only the totals move."""
 
 from __future__ import annotations
 
@@ -46,15 +46,16 @@ async def _add(hass: HomeAssistant, entry, vehicle: str, hours_ago: float, **dat
 
 
 MONTH_KEYS = ("location_month_energy", "location_month_cost", "location_month_sessions")
+VEHICLE_KEYS = ("total_energy", "total_cost", "month_energy", "month_cost")
 
 
 def _snapshot(hass: HomeAssistant) -> dict:
     """State and attributes (last_reset too) of every entity of the integration.
 
-    Except the location month totals: they count all sessions (see ``_month``).
+    Except the location and vehicle totals: they count all sessions (see ``_month``, ``_totals``).
     """
     registry = er.async_get(hass)
-    month = {f"{LOCATION_ID}_{k}" for k in MONTH_KEYS}
+    month = {f"{LOCATION_ID}_{k}" for k in MONTH_KEYS} | {f"{VEHICLE_ID}_{k}" for k in VEHICLE_KEYS}
     return {
         e.entity_id: (s.state, dict(s.attributes))
         for e in registry.entities.values()
@@ -75,16 +76,30 @@ def _month(hass: HomeAssistant) -> tuple[float, float, int]:
     return values[0], values[1], int(values[2])
 
 
+def _totals(hass: HomeAssistant) -> tuple[float, ...]:
+    """Vehicle (total energy, total cost, month energy, month cost)."""
+    registry = er.async_get(hass)
+    ids = [
+        registry.async_get_entity_id("sensor", DOMAIN, f"{VEHICLE_ID}_{k}") for k in VEHICLE_KEYS
+    ]
+    assert all(ids), ids
+    return tuple(float(hass.states.get(i).state) for i in ids)
+
+
 async def test_add_session_stored_and_sensors_still(hass: HomeAssistant, zone, freezer) -> None:
     """Flags imported + manual, today's price, no_soc; no entity changes; get_sessions shows it."""
     entry = make_entry()
     vehicle = await _setup(hass, freezer, entry)
     await charge(hass, freezer)
     before, (kwh, cost, count) = _snapshot(hass), _month(hass)
+    vehicle_kwh, vehicle_cost, *_ = _totals(hass)
 
     result = await _add(hass, entry, vehicle, 30, location="Office")
-    await advance(hass, freezer, 2)
+    await hass.async_block_till_done()  # no car sample: the action itself refreshes
     assert _month(hass) == pytest.approx((kwh + 20, cost + 20 * 0.16, count + 1))
+    added = (vehicle_kwh + 20, vehicle_cost + 20 * 0.16)
+    assert _totals(hass) == pytest.approx(added * 2)  # total and month: same session
+    await advance(hass, freezer, 2)
 
     s = result["session"]
     assert s["source"] == "manual"

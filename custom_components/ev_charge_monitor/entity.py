@@ -33,6 +33,8 @@ class EvVehicleEntity(Entity):
         """Follow the runtime."""
         await super().async_added_to_hass()
         self.async_on_remove(self.vehicle.async_add_listener(self._on_update))
+        # An import, a manual session or a delete changes the totals with no car sample.
+        self.async_on_remove(self.vehicle.runtime.async_add_listener(self.async_write_ha_state))
 
     @callback
     def _on_update(self, event: DetectorEvent | None) -> None:

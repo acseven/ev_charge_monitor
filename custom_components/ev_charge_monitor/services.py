@@ -536,8 +536,9 @@ def _specs(
 async def _import_sessions(call: ServiceCall) -> ServiceResponse:
     """Recorder import (plan 02, sections 3-7). Dry run: stores nothing, sends nothing.
 
-    Real import: the new sessions go to the Store (one save), duplicates are skipped; no live
-    sensor, event, meter request or reminder (the runtime is not called); one summary notification.
+    Real import: the new sessions go to the Store (one save), duplicates are skipped; the vehicle
+    and location totals count them; no session event, meter request or reminder; one summary
+    notification.
     """
     hass, runtime = call.hass, _runtime(call)
     vehicle = runtime.vehicles[_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])]

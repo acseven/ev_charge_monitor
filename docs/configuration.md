@@ -23,10 +23,21 @@ Sessions outside every location use **Price at other / public locations** (integ
 The location sensors for this month (energy, cost, sessions, and the meter energy, losses and
 divergent count) include all sessions of the month: live, imported and manual, and a charge in
 progress once it is above the minimum session energy. An import, a manual session or a delete
-changes them at once. In the Energy dashboard, use the location external statistic **or** the
-location **Energy this month** sensor, not both. A charge that spans midnight at the end of a
+changes them at once. In the Energy dashboard, use only the location external statistic, not the
+location **Energy this month** sensor. A charge that spans midnight at the end of a
 month counts in the month in which it started: the location month sensors stop counting it at
 the rollover, and the export and the statistics put all of it in the old month.
+
+The vehicle sensors **Energy this month**, **Cost this month**, **Total energy** and **Total cost**
+also include all sessions of that vehicle (live, imported and manual); an implausible session does
+not count until it is accepted. An import, a manual session or a delete changes them at once, so
+**Total energy** can go down (state class `total`). In the Energy dashboard, use only the vehicle
+external statistic, not these sensors: they count an imported session in the hour of the import,
+and a deleted session lowers them.
+
+**Losses this month** is (meter energy − car energy) / car energy, in %, with 1 decimal, for
+sessions with both readings. When the meter shows less than the car, the sensor shows 0; the
+export keeps the negative value.
 
 ### Own meter (manual reading)
 
@@ -39,7 +50,7 @@ each session and checks them against the car energy.
 | Initial reading | The meter reading when you set it up. |
 | Phone for reading requests | A `notify.mobile_app_<device>` action. Empty: a persistent notification lists the sessions to complete. |
 | Cross-check limit (% and kWh) | Meter energy above the car energy by more than this is divergent (default 20 %). |
-| Allowed meter below car (%) | Meter energy below the car energy by more than this, or by more than one meter step, is divergent (default 0 %: one meter step only; at most 50 %). |
+| Allowed meter below car (%) | Meter energy below the car energy by more than this, or by more than one meter step, is divergent (default 3 %; 0 %: one meter step only; at most 50 %). |
 | Remind after (hours) | One reminder when the end reading is still missing (default 12 h). |
 | Create a Repairs issue on divergence | Also raise a Repairs issue for a divergent session. |
 
