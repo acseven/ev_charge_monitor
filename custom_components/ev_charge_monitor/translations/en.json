@@ -40,6 +40,20 @@
                 "merge_gap_min": "Merge sessions closer than",
                 "min_session_kwh": "Ignore sessions below"
               }
+            },
+            "savings": {
+              "name": "Savings vs diesel",
+              "description": "Optional. With a fuel price (fixed or an entity) and an odometer, a savings statistic compares the EV cost with a diesel car over the same km.",
+              "data": {
+                "diesel_l_100km": "Diesel consumption",
+                "fuel_price": "Fixed fuel price",
+                "fuel_price_entity": "Fuel price entity",
+                "odometer_entity": "Odometer"
+              },
+              "data_description": {
+                "fuel_price_entity": "Its numeric state wins while it is available; otherwise the fixed price.",
+                "odometer_entity": "In km."
+              }
             }
           }
         },
@@ -63,6 +77,20 @@
                 "end_after_min": "End after no charging for",
                 "merge_gap_min": "Merge sessions closer than",
                 "min_session_kwh": "Ignore sessions below"
+              }
+            },
+            "savings": {
+              "name": "Savings vs diesel",
+              "description": "Optional. With a fuel price (fixed or an entity) and an odometer, a savings statistic compares the EV cost with a diesel car over the same km.",
+              "data": {
+                "diesel_l_100km": "Diesel consumption",
+                "fuel_price": "Fixed fuel price",
+                "fuel_price_entity": "Fuel price entity",
+                "odometer_entity": "Odometer"
+              },
+              "data_description": {
+                "fuel_price_entity": "Its numeric state wins while it is available; otherwise the fixed price.",
+                "odometer_entity": "In km."
               }
             }
           }

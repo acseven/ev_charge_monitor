@@ -100,6 +100,25 @@ Car sensors that update only about every 5 min: set **Start after charging for**
 no charging for** to 6 min. One stale or short value then does not start a session or send a
 "charging finished" alert.
 
+### Savings vs diesel
+
+Optional. With these settings, the vehicle gets an external statistic
+`ev_charge_monitor:vehicle_<id>_savings`, in the Home Assistant currency.
+
+| Field | Meaning |
+| --- | --- |
+| Diesel consumption | L/100 km of the diesel car to compare with. Default 5.5. |
+| Fixed fuel price | Price per litre. |
+| Fuel price entity | Optional. Its numeric state wins while it is available; otherwise the fixed price. |
+| Odometer | The car's odometer sensor, in km. |
+
+Each hour: km driven in that hour × consumption / 100 × fuel price − the EV cost of that hour
+(the same value as the cost statistic). The km come from the odometer's hourly long-term
+statistics, else from its state history. A lower odometer value (a reset) gives 0 km for that
+hour. The series starts at the first stored session of the vehicle and is rebuilt every hour and
+when the sessions change. There is no savings statistic without a consumption, a price (fixed or
+entity) and an odometer.
+
 ## Actions
 
 | Action | What it does |

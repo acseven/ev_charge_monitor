@@ -87,6 +87,10 @@ hour, so energy and cost always agree; a session with no cost adds 0. Monthly fe
 A statistic card with a period (for example 7 days, 30 days or 12 months) and the **change** stat
 type shows the energy or the cost of that period.
 
+With a diesel consumption, a fuel price and an odometer in the vehicle settings, the vehicle also
+gets a savings statistic (`ev_charge_monitor:vehicle_<id>_savings`): per hour, the diesel cost of
+the km driven minus the EV cost. See [docs/configuration.md](docs/configuration.md#savings-vs-diesel).
+
 ## Actions
 
 | Action | What it does |

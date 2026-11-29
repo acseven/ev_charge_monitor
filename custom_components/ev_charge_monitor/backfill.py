@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 KWH = Decimal("0.001")
 _KINDS = {SUBENTRY_VEHICLE: "vehicle", SUBENTRY_LOCATION: "location"}
-ENERGY, COST = "energy", "cost"
+ENERGY, COST, SAVINGS = "energy", "cost", "savings"
 
 
 def session_hours(session: Session) -> dict[str, str]:
@@ -77,12 +77,13 @@ def statistic_id(kind: str, subentry_id: str, quantity: str = ENERGY) -> str:
 
 
 def statistic_ids(entry: ConfigEntry) -> list[str]:
-    """All series ids of an entry."""
+    """All series ids of an entry (a vehicle's savings series too, if it has none yet)."""
     return [
         statistic_id(sub.subentry_type, sid, q)
         for sid, sub in entry.subentries.items()
         if sub.subentry_type in _KINDS
-        for q in (ENERGY, COST)
+        for q in (ENERGY, COST, SAVINGS)
+        if q != SAVINGS or sub.subentry_type == SUBENTRY_VEHICLE
     ]
 
 
@@ -112,7 +113,7 @@ def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
     for rec in runtime.store.sessions:
         if not counts(rec.session):
             continue  # implausible: out of the statistics until accepted
-        hours = _hours(rec)
+        hours = stored_hours(rec)
         cost = session_cost_hours(rec.session, hours)
         for hour, kwh in hours.items():
             for sid in (rec.vehicle_id, rec.session.location_id):
@@ -143,6 +144,11 @@ def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
             if metadata["statistic_id"] not in runtime.store.statistics:
                 runtime.store.statistics.add(metadata["statistic_id"])
                 runtime.store.schedule_save()
+    from . import savings  # import cycle: savings reads this module's cost hours
+
+    runtime.entry.async_create_background_task(
+        runtime.hass, savings.async_write(runtime), f"{DOMAIN}_savings_{runtime.entry.entry_id}"
+    )
 
 
 def async_clear(hass: HomeAssistant, ids: list[str]) -> None:
@@ -151,5 +157,6 @@ def async_clear(hass: HomeAssistant, ids: list[str]) -> None:
         get_instance(hass).async_clear_statistics(ids)
 
 
-def _hours(rec: StoredSession) -> dict[str, str]:
+def stored_hours(rec: StoredSession) -> dict[str, str]:
+    """The session's stored kWh per hour; an old live session has none: from its segments."""
     return rec.hours if rec.hours is not None else session_hours(rec.session)
