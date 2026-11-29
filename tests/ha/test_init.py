@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -221,3 +222,12 @@ async def test_remove_entry_removes_store(
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert key not in hass_storage
+
+
+async def test_session_energy_and_cost_rounded(hass: HomeAssistant, entry, freezer) -> None:
+    """13 min at 7 kW: 1.5166... kWh; the states have 2 decimals, not the raw Decimal."""
+    await charge(hass, freezer, minutes=13)
+    for key in ("session_energy", "session_cost"):
+        state = _state(hass, key).state
+        assert len(state.partition(".")[2]) <= 2, (key, state)
+    assert float(_state(hass, "session_energy").state) == pytest.approx(1.52, abs=0.02)

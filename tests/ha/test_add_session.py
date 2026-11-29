@@ -212,3 +212,22 @@ async def test_add_session_review_nits(hass: HomeAssistant, zone, freezer) -> No
     await _add(hass, entry, vehicle, 21)  # ends at it: touching is allowed
     await _add(hass, entry, vehicle, 4)  # starts where the 5 h ago session ends
     assert len(store.sessions) == 4
+
+
+async def test_vehicle_totals_rounded(hass: HomeAssistant, zone, freezer) -> None:
+    """Vehicle energy and cost states have 2 decimals, not the raw Decimal digits."""
+    entry = make_entry()
+    vehicle = await _setup(hass, freezer, entry)
+    await _add(hass, entry, vehicle, 30, location="Office", energy_kwh=10.3333)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    ids = {
+        k: registry.async_get_entity_id("sensor", DOMAIN, f"{VEHICLE_ID}_{k}") for k in VEHICLE_KEYS
+    }
+    states = {k: hass.states.get(i).state for k, i in ids.items()}
+    assert states == {  # cost 10.3333 * 0.16 = 1.653328
+        "total_energy": "10.33",
+        "total_cost": "1.65",
+        "month_energy": "10.33",
+        "month_cost": "1.65",
+    }
