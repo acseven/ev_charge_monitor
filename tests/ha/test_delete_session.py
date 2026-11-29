@@ -21,7 +21,14 @@ from custom_components.ev_charge_monitor.meter import ISSUE_PREFIX
 
 from .conftest import LOCATION_ID, charge, set_car
 from .test_add_session import _month, _snapshot, _totals
-from .test_backfill import LOCATION_STAT, VEHICLE_STAT, _continuous, _rows
+from .test_backfill import (
+    LOCATION_COST,
+    LOCATION_STAT,
+    VEHICLE_COST,
+    VEHICLE_STAT,
+    _continuous,
+    _rows,
+)
 from .test_import import DAY1, _dry_run, _history
 from .test_import import _setup as _import_setup
 from .test_match import _reading, _session
@@ -64,7 +71,7 @@ async def test_delete_imported_session(hass: HomeAssistant, zone) -> None:
     assert dry["session"]["session_id"] == sid
     assert dry["session"]["source"] == "imported"
     assert [(r["reading_id"], r["kind"]) for r in dry["readings"]] == [(r1, "start"), (r2, "end")]
-    assert dry["statistics"] == [VEHICLE_STAT, LOCATION_STAT]
+    assert dry["statistics"] == [VEHICLE_STAT, VEHICLE_COST, LOCATION_STAT, LOCATION_COST]
     assert [r.to_dict() for r in store.meter_readings] == readings
     assert store.sessions == sessions
     assert "evcm_tag" in store.notifications
@@ -136,7 +143,7 @@ async def test_delete_rebuilds_series(hass: HomeAssistant, zone, freezer) -> Non
     energy = sum(r[1] for r in gone)
 
     real = await _delete(hass, entry, away.session.session_id, dry_run=False)
-    assert real["statistics"] == [VEHICLE_STAT]  # "other" location: no series
+    assert real["statistics"] == [VEHICLE_STAT, VEHICLE_COST]  # "other" location: no series
 
     after = await _rows(hass, VEHICLE_STAT)
     assert [r for r in after if DAY1 + D <= r[0] < DAY1 + 3 * D] == []  # deleted hours gone

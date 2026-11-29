@@ -107,7 +107,7 @@ no charging for** to 6 min. One stale or short value then does not start a sessi
 | `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. |
 | `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
-| `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
+| `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy and cost statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
 | `accept_session` | Accepts one implausible imported session (see below): it counts again, and a later import never marks it again. |
 | `add_meter_reading` | Stores a reading of a location's own meter. |
 | `edit_meter_reading` | Changes a stored reading. |
@@ -128,7 +128,7 @@ field of `import_sessions`: `max_kw` (default 22 kW) at a configured location, a
   stored ones; `totals.counted_energy_kwh` is the kWh of the new sessions that count. The summary
   notification gives the counted kWh and both counts. A duplicate row has the flag only when the
   stored session has it or gets it in this import.
-- It is stored, but it does not count in the energy statistics, the location month sensors or the
+- It is stored, but it does not count in the energy and cost statistics, the location month sensors or the
   `get_sessions` totals. `get_sessions` still lists it, with the flag, so `totals.sessions` can be
   less than the number of rows.
 - The meter month sensors (car kWh and cost) and `export_meter_readings` still count it: the meter

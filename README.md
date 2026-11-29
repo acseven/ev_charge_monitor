@@ -25,7 +25,8 @@ No wallbox or energy meter required.
   dashboard box, a divergence check against the car energy, reminders and monthly export.
 - **History**: import past sessions from the recorder, add sessions by hand, and query them with
   totals.
-- **Energy dashboard**: one long-term statistic per vehicle and per location.
+- **Long-term statistics**: energy and cost per vehicle and per location, for the Energy
+  dashboard and statistic cards.
 
 ## Screenshots
 
@@ -78,6 +79,13 @@ Imported, manual and live sessions go into one external statistic per vehicle
 (`ev_charge_monitor:location_<id>_energy`). In the Energy dashboard, use only the external
 statistic, not the vehicle's **Total energy** sensor: the vehicle sensors count an imported
 session in the hour of the import, and a deleted session lowers them.
+
+The same sessions also go into one cost statistic per vehicle
+(`ev_charge_monitor:vehicle_<id>_cost`) and per location (`ev_charge_monitor:location_<id>_cost`),
+in the Home Assistant currency. Each hour gets the session cost per kWh times the kWh of that
+hour, so energy and cost always agree; a session with no cost adds 0. Monthly fees are not in it.
+A statistic card with a period (for example 7 days, 30 days or 12 months) and the **change** stat
+type shows the energy or the cost of that period.
 
 ## Actions
 
