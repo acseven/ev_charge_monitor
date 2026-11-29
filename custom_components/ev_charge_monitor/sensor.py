@@ -205,13 +205,17 @@ def _month_sessions(runtime: EvRuntime, location_id: str) -> list[Session]:
 
 
 def _meter_month(
-    key: str, decimals: int | None = None
+    key: str, decimals: int | None = None, minimum: Decimal | None = None
 ) -> Callable[[EvRuntime, str, MeterLocation | None], Any]:
     def value(runtime: EvRuntime, location_id: str, meter: MeterLocation | None) -> Any:
         assert meter is not None
         rows = meter.rows(start=to_utc(month_start(dt_util.utcnow())))
         result = month_summary(rows)[key]
-        return result if decimals is None or result is None else round(result, decimals)
+        if result is None:
+            return None
+        if minimum is not None:
+            result = max(result, minimum)
+        return result if decimals is None else round(result, decimals)
 
     return value
 
@@ -262,7 +266,7 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         suggested_display_precision=1,
         meter_only=True,
-        value_fn=_meter_month("losses_pct", 1),  # as the export
+        value_fn=_meter_month("losses_pct", 1, Decimal(0)),  # meter below car: 0, not negative
     ),
     EvLocationSensorDescription(
         key="meter_divergent",

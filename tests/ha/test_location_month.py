@@ -17,7 +17,7 @@ from .test_add_session import _add, _month
 from .test_add_session import _setup as _add_setup
 from .test_match import _reading, _session
 from .test_meter import _setup as _meter_setup
-from .test_meter import _state
+from .test_meter import _call, _device, _state
 
 H, D = timedelta(hours=1), timedelta(days=1)
 
@@ -90,8 +90,8 @@ async def test_meter_month_counts_imported_sessions(hass: HomeAssistant, zone, f
     assert _month(hass)[::2] == pytest.approx((5, 1))
 
 
-async def test_meter_month_losses_rounded(hass: HomeAssistant, zone, freezer) -> None:
-    """Meter below the car: a negative loss, shown with 1 decimal in the state too."""
+async def test_meter_month_losses_not_negative(hass: HomeAssistant, zone, freezer) -> None:
+    """Meter below the car: the state is 0, not negative; the export keeps the real value."""
     freezer.move_to("2026-11-20 12:00:00+00:00")
     entry = await _meter_setup(hass, zone)
     store = entry.runtime_data.store
@@ -101,7 +101,25 @@ async def test_meter_month_losses_rounded(hass: HomeAssistant, zone, freezer) ->
     _reading(store, "1002.9", b + H, ReadingKind.END, sid)
     entry.runtime_data.meters[LOCATION_ID].changed(None)
     await hass.async_block_till_done()
-    assert _state(hass, "sensor", "meter_month_losses").state == "-3.3"  # not -3.333...
+    assert _state(hass, "sensor", "meter_month_losses").state == "0.0"
+    export = await _call(
+        hass, "export_meter_readings", config_entry_id=entry.entry_id, location=_device(hass, entry)
+    )
+    assert export["summary"]["losses_pct"] == -3.3
+
+
+async def test_meter_month_losses_rounded(hass: HomeAssistant, zone, freezer) -> None:
+    """A positive loss: rounded to 1 decimal in the state, not only in the frontend."""
+    freezer.move_to("2026-11-20 12:00:00+00:00")
+    entry = await _meter_setup(hass, zone)
+    store = entry.runtime_data.store
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 2 * H
+    sid = _session(store, b, 1, 3)
+    _reading(store, "1000.0", b, ReadingKind.START, sid)
+    _reading(store, "1003.1", b + H, ReadingKind.END, sid)
+    entry.runtime_data.meters[LOCATION_ID].changed(None)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "meter_month_losses").state == "3.3"  # not 3.333...
 
 
 async def test_live_refresh_is_throttled(hass: HomeAssistant, zone, freezer) -> None:

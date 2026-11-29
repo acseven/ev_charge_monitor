@@ -137,10 +137,10 @@ async def test_start_confirm_wired(hass: HomeAssistant, entry) -> None:
 
 
 async def test_reconfigure_location_prefills_below_pct(hass: HomeAssistant, entry) -> None:
-    """A location saved before the "below" option: the form shows 0 %, its default."""
+    """A location saved before the "below" option: the form shows 3 %, its default."""
     assert "meter" not in entry.subentries[LOCATION_ID].data
     result = await entry.start_subentry_reconfigure_flow(hass, LOCATION_ID)
     meter = next(k for k in result["data_schema"].schema if k == "meter")
     fields = result["data_schema"].schema[meter].schema.schema
     below = next(k for k in fields if k == "check_below_pct")
-    assert below.description == {"suggested_value": 0}
+    assert below.description == {"suggested_value": 3}
