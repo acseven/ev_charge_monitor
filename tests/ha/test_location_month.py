@@ -16,8 +16,8 @@ from .conftest import LOCATION_ID, POWER, VEHICLE_ID, advance, make_entry, set_c
 from .test_add_session import _add, _month
 from .test_add_session import _setup as _add_setup
 from .test_match import _reading, _session
-from .test_meter import _setup as _meter_setup
 from .test_meter import _call, _device, _state
+from .test_meter import _setup as _meter_setup
 
 H, D = timedelta(hours=1), timedelta(days=1)
 
