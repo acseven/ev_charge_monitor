@@ -129,7 +129,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,  # a delete or an implausible import can lower it
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
-        value_fn=lambda v: v.totals()[0],
+        value_fn=lambda v: round(v.totals()[0], 2),
     ),
     EvSensorDescription(
         key="total_cost",
@@ -138,7 +138,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         suggested_display_precision=2,
         monetary=True,
-        value_fn=lambda v: v.totals()[1],
+        value_fn=lambda v: round(v.totals()[1], 2),
     ),
     EvSensorDescription(
         key="month_energy",
@@ -147,7 +147,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
-        value_fn=lambda v: v.totals(_month(v))[0],
+        value_fn=lambda v: round(v.totals(_month(v))[0], 2),
         last_reset_fn=_month,
     ),
     EvSensorDescription(
@@ -157,7 +157,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         suggested_display_precision=2,
         monetary=True,
-        value_fn=lambda v: v.totals(_month(v))[1],
+        value_fn=lambda v: round(v.totals(_month(v))[1], 2),
         last_reset_fn=_month,
     ),
     EvSensorDescription(
