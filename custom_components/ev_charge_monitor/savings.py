@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from .runtime import EvRuntime
 
 HOUR = timedelta(hours=1)
+MAX_KM_PER_HOUR = Decimal(300)  # more in one hour: a bad reading (e.g. 0 at restart), not driving
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,8 @@ def hourly_savings(
     """Savings per hour. ``odometer`` and ``prices``: the value at the end of the hour, if known.
 
     km = the odometer rise since the last known value (no value: 0 km; the km of a gap count
-    in the first hour with a value). A lower value (reset, new car) gives 0 km and restarts.
+    in the first hour with a value). A lower value (reset, new car) or a rise of more than
+    MAX_KM_PER_HOUR gives 0 km and restarts from that value.
     Price: the entity's value in that hour, else the fixed price, else the last entity value.
     """
     out: dict[datetime, Decimal] = {}
@@ -90,7 +92,7 @@ def hourly_savings(
     for h in hours:
         km = Decimal(0)
         if (value := odometer.get(h)) is not None:
-            if last_km is not None and value > last_km:
+            if last_km is not None and last_km < value <= last_km + MAX_KM_PER_HOUR:
                 km = value - last_km
             last_km = value
         if h in prices:
@@ -104,31 +106,48 @@ def hourly_savings(
 async def async_write(runtime: EvRuntime) -> None:
     """Rewrite the savings statistic of every vehicle; clear it where the settings are gone.
 
-    ponytail: a full rewrite each time (one row per hour since the first session); write only
-    the new hours if this gets slow.
+    The odometer and price values used are kept in the Store: an hour whose source data is
+    gone (history purged) keeps its value; an hour with source data uses the source.
+    ponytail: a full rewrite each time (one row per hour since the first session), and the
+    kept values grow by one per hour; write and keep only the new hours if this gets slow.
     """
-    hass = runtime.hass
+    hass, store = runtime.hass, runtime.store
     end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)  # complete hours only
+    for gone in set(store.savings) - set(runtime.vehicles):
+        del store.savings[gone]
     for vid, vehicle in runtime.vehicles.items():
         stat = statistic_id(vid)
         settings = Settings.parse(dict(vehicle.data))
         cost = _cost_hours(runtime, vid)
         if settings is None or not cost:
-            if stat in runtime.store.statistics:
+            if stat in store.statistics:
                 get_instance(hass).async_clear_statistics([stat])
-                runtime.store.statistics.discard(stat)
-                runtime.store.schedule_save()
+                store.statistics.discard(stat)
+            store.savings.pop(vid, None)
+            store.schedule_save()
             continue
         start = min(cost)
         hours = [start + i * HOUR for i in range(int((end - start) / HOUR))]
         if not hours:
             continue
-        odometer = await _values(hass, settings.odometer, start, end, ("state", "max", "mean"))
+        kept = store.savings.get(vid, {})
+        if stat in store.statistics and kept.get("start", start.isoformat()) < start.isoformat():
+            # the first session went (deleted, implausible): rows before the new start must go
+            get_instance(hass).async_clear_statistics([stat])
+        odometer = _kept(kept, "odometer", settings.odometer, start) | await _values(
+            hass, settings.odometer, start, end, ("state", "max", "mean")
+        )
         prices = (
-            await _values(hass, settings.price_entity, start, end, ("mean", "state", "max"))
+            _kept(kept, "price", settings.price_entity, start)
+            | await _values(hass, settings.price_entity, start, end, ("mean", "state", "max"))
             if settings.price_entity
             else {}
         )
+        store.savings[vid] = {
+            "start": start.isoformat(),
+            "odometer": [settings.odometer, {h.isoformat(): str(v) for h, v in odometer.items()}],
+            "price": [settings.price_entity, {h.isoformat(): str(v) for h, v in prices.items()}],
+        }
         rows, total = [], Decimal(0)
         for h, value in hourly_savings(hours, odometer, prices, settings, cost).items():
             total += value
@@ -143,9 +162,16 @@ async def async_write(runtime: EvRuntime) -> None:
             unit_of_measurement=hass.config.currency,
         )
         async_add_external_statistics(hass, metadata, rows)
-        if stat not in runtime.store.statistics:
-            runtime.store.statistics.add(stat)
-            runtime.store.schedule_save()
+        store.statistics.add(stat)
+        store.schedule_save()
+
+
+def _kept(kept: dict[str, Any], key: str, entity_id: str | None, start: datetime):
+    """Values kept for this entity from ``start`` on (none if the entity changed)."""
+    entity, values = kept.get(key, [None, {}])
+    if entity != entity_id:
+        return {}
+    return {h: Decimal(v) for k, v in values.items() if (h := datetime.fromisoformat(k)) >= start}
 
 
 def _cost_hours(runtime: EvRuntime, vehicle_id: str) -> dict[datetime, Decimal]:

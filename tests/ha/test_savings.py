@@ -73,6 +73,41 @@ async def test_no_statistic_without_settings(hass: HomeAssistant, zone, freezer,
     assert await _setup(hass, freezer, **settings) == []
 
 
+FIXED = {"fuel_price": 1.6, "odometer_entity": ODOMETER}
+
+
+async def test_oldest_session_deleted(hass: HomeAssistant, zone, freezer) -> None:
+    """The series then starts later: no old rows (with old sums) stay before the new start."""
+    await _setup(hass, freezer, **FIXED)
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, VEHICLE_ID), entry.entry_id)
+    await _add(hass, entry, device.id, 2, location="Office")  # 10:00, 3.20
+    (oldest, _) = sorted(entry.runtime_data.store.sessions, key=lambda r: r.session.start)
+    await hass.services.async_call(
+        DOMAIN,
+        "delete_session",
+        {
+            "config_entry_id": entry.entry_id,
+            "session_id": oldest.session.session_id,
+            "dry_run": False,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    rows = await _rows(hass, STAT)
+    assert [r[0] for r in rows] == [NOW - 2 * H, NOW - H]
+    assert [r[2] for r in rows] == pytest.approx([-3.2, -3.2])
+
+
+async def test_kept_values_when_history_is_gone(hass: HomeAssistant, zone, freezer, monkeypatch):
+    """History purged, no statistics: the km and prices used before are kept, not 0 km."""
+    before = await _setup(hass, freezer, **FIXED)
+    monkeypatch.setattr(savings, "_read", lambda *a, **k: iter([]))
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    await savings.async_write(entry.runtime_data)
+    assert await _rows(hass, STAT) == before
+
+
 async def test_form_section_default_and_saved(hass: HomeAssistant, entry) -> None:
     """A vehicle saved before the section: 5.5 L/100 km is suggested; the section is saved."""
     result = await entry.start_subentry_reconfigure_flow(hass, VEHICLE_ID)
@@ -103,3 +138,12 @@ def test_price_fallback_and_odometer_reset() -> None:
     no_fixed = savings.Settings(Decimal(10), None, PRICE, ODOMETER)
     out = savings.hourly_savings(hours, odometer, prices, no_fixed, {})
     assert out[hours[3]] == 20  # the last entity price, 2
+
+
+def test_odometer_jump_counts_as_reset() -> None:
+    """0 at a restart, then the real value: no 1000 km hour; 300 km in one hour still count."""
+    hours = [NOW + i * H for i in range(4)]
+    km = [Decimal(v) for v in (1000, 0, 1000, 1300)]
+    fixed = savings.Settings(Decimal(10), Decimal(1), None, ODOMETER)
+    out = savings.hourly_savings(hours, dict(zip(hours, km, strict=True)), {}, fixed, {})
+    assert list(out.values()) == [0, 0, 0, 30]

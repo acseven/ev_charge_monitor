@@ -67,6 +67,7 @@ class EvStore:
         self.notifications: dict[str, dict[str, Any]] = {}
         self.meter_since: dict[str, str] = {}  # location id -> when meter mode was turned on
         self.statistics: set[str] = set()  # every statistic id written (cleared at entry removal)
+        self.savings: dict[str, dict[str, Any]] = {}  # vehicle id -> savings inputs per hour
 
     async def async_load(self) -> None:
         """Load from disk (empty on first run)."""
@@ -77,6 +78,7 @@ class EvStore:
         self.notifications = data.get("notifications", {})
         self.meter_since = data.get("meter_since", {})
         self.statistics = set(data.get("statistics", []))
+        self.savings = data.get("savings", {})
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -86,6 +88,7 @@ class EvStore:
             "notifications": self.notifications,
             "meter_since": self.meter_since,
             "statistics": sorted(self.statistics),
+            "savings": self.savings,
         }
 
     def schedule_save(self) -> None:

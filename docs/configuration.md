@@ -114,8 +114,10 @@ Optional. With these settings, the vehicle gets an external statistic
 
 Each hour: km driven in that hour × consumption / 100 × fuel price − the EV cost of that hour
 (the same value as the cost statistic). The km come from the odometer's hourly long-term
-statistics, else from its state history. A lower odometer value (a reset) gives 0 km for that
-hour. The series starts at the first stored session of the vehicle and is rebuilt every hour and
+statistics, else from its state history. A lower odometer value (a reset), or a rise of more
+than 300 km in one hour (for example a 0 at a restart, then the real value), gives 0 km for that
+hour. The odometer and price values used are kept, so the past hours do not change when the
+state history is purged. The series starts at the first stored session of the vehicle and is rebuilt every hour and
 when the sessions change. There is no savings statistic without a consumption, a price (fixed or
 entity) and an odometer.
 
