@@ -92,7 +92,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
-        value_fn=_shown(lambda s: s.energy_kwh),
+        value_fn=_shown(lambda s: round(s.energy_kwh, 2)),
         last_reset_fn=_session_start,
     ),
     EvSensorDescription(
@@ -102,7 +102,7 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         suggested_display_precision=2,
         monetary=True,
-        value_fn=_shown(lambda s: None if s.cost is None else s.cost.total),
+        value_fn=_shown(lambda s: None if s.cost is None else round(s.cost.total, 2)),
         last_reset_fn=_session_start,
     ),
     EvSensorDescription(
@@ -228,8 +228,8 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
-        value_fn=lambda r, lid, m: sum(
-            (s.energy_kwh for s in _month_sessions(r, lid)), Decimal(0)
+        value_fn=lambda r, lid, m: round(
+            sum((s.energy_kwh for s in _month_sessions(r, lid)), Decimal(0)), 2
         ),
     ),
     EvLocationSensorDescription(
@@ -239,8 +239,8 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         suggested_display_precision=2,
         monetary=True,
-        value_fn=lambda r, lid, m: sum(
-            (s.cost.total for s in _month_sessions(r, lid) if s.cost), Decimal(0)
+        value_fn=lambda r, lid, m: round(
+            sum((s.cost.total for s in _month_sessions(r, lid) if s.cost), Decimal(0)), 2
         ),
     ),
     EvLocationSensorDescription(

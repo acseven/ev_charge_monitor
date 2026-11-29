@@ -68,7 +68,7 @@ async def test_live_charge_counts_without_jump_or_double_count(
     assert at_store == [[]]  # stored and live at the same time: never
     (rec,) = runtime.store.sessions
     assert seen == sorted(seen)  # no drop
-    assert seen[-1] == pytest.approx(float(rec.session.energy_kwh))  # no jump at the end
+    assert seen[-1] == float(round(rec.session.energy_kwh, 2))  # no jump at the end
     assert seen[-1] == pytest.approx(seen[5], abs=0.2)
     assert _month(hass)[2] == 1
 
@@ -152,3 +152,14 @@ async def test_live_refresh_is_throttled(hass: HomeAssistant, zone, freezer) -> 
         hass.states.async_set(POWER, str(7000 + i), {"unit_of_measurement": "W"})
         await hass.async_block_till_done()
     assert notified == [start + timedelta(seconds=30), start + timedelta(seconds=60)]
+
+
+async def test_location_month_rounded(hass: HomeAssistant, zone, freezer) -> None:
+    """Energy and cost states have 2 decimals, not the raw Decimal digits."""
+    entry = make_entry()
+    vehicle = await _add_setup(hass, freezer, entry)
+    await _add(hass, entry, vehicle, 30, location="Office", energy_kwh=10.3333)
+    await hass.async_block_till_done()
+    energy = _state(hass, "sensor", "location_month_energy").state
+    cost = _state(hass, "sensor", "location_month_cost").state
+    assert (energy, cost) == ("10.33", "1.65")  # cost 10.3333 * 0.16 = 1.653328
