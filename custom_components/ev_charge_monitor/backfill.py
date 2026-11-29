@@ -1,7 +1,7 @@
-"""External energy statistics (plan 02, section 6.1): kWh per UTC hour per vehicle and location.
+"""External statistics (plan 02, section 6.1): kWh and cost per UTC hour per vehicle and location.
 
-One series per vehicle subentry and per configured location (``other`` / ``unknown``: none),
-built from the Store. The live sensors' statistics are never written.
+Two series (energy, cost) per vehicle subentry and per configured location (``other`` /
+``unknown``: none), built from the Store. The live sensors' statistics are never written.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 KWH = Decimal("0.001")
 _KINDS = {SUBENTRY_VEHICLE: "vehicle", SUBENTRY_LOCATION: "location"}
+ENERGY, COST = "energy", "cost"
 
 
 def session_hours(session: Session) -> dict[str, str]:
@@ -53,27 +54,46 @@ def session_hours(session: Session) -> dict[str, str]:
     return hours
 
 
-def statistic_id(kind: str, subentry_id: str) -> str:
+def session_cost_hours(session: Session, hours: dict[str, str]) -> dict[str, Decimal]:
+    """The session cost spread over its hours as its energy: cost per kWh x that hour's kWh.
+
+    The last hour takes the remainder, so the hours add up to the cost exactly. No cost: 0.
+    No energy at all: the whole cost in the first hour.
+    """
+    total = session.cost.total if session.cost else Decimal(0)
+    kwh = [(h, Decimal(v)) for h, v in hours.items()]
+    energy = sum((v for _, v in kwh), Decimal(0))
+    out, done = {}, Decimal(0)
+    for k, (h, v) in enumerate(kwh):
+        share = total * v / energy if energy else total * (k == 0)
+        out[h] = total - done if k == len(kwh) - 1 else share
+        done += out[h]
+    return out
+
+
+def statistic_id(kind: str, subentry_id: str, quantity: str = ENERGY) -> str:
     """Generic id: subentry id only, never a name (ULIDs are lowered for the recorder)."""
-    return f"{DOMAIN}:{_KINDS[kind]}_{subentry_id.lower()}_energy"
+    return f"{DOMAIN}:{_KINDS[kind]}_{subentry_id.lower()}_{quantity}"
 
 
 def statistic_ids(entry: ConfigEntry) -> list[str]:
     """All series ids of an entry."""
     return [
-        statistic_id(sub.subentry_type, sid)
+        statistic_id(sub.subentry_type, sid, q)
         for sid, sub in entry.subentries.items()
         if sub.subentry_type in _KINDS
+        for q in (ENERGY, COST)
     ]
 
 
 def session_series(entry: ConfigEntry, rec: StoredSession) -> list[str]:
-    """Series ids that hold this session's energy: its vehicle and its location, if configured."""
+    """Series ids that hold this session: energy and cost of its vehicle and its location."""
     subs = entry.subentries
     return [
-        statistic_id(subs[sid].subentry_type, sid)
+        statistic_id(subs[sid].subentry_type, sid, q)
         for sid in (rec.vehicle_id, rec.session.location_id)
         if sid in subs and subs[sid].subentry_type in _KINDS
+        for q in (ENERGY, COST)
     ]
 
 
@@ -83,32 +103,40 @@ def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
     The sums are always the running totals of all stored hours, so a full write is idempotent
     and a partial one (live ENDED) continues the series with no jump.
     """
-    series: dict[str, dict[datetime, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+    series: dict[tuple[str, str], dict[datetime, Decimal]] = defaultdict(
+        lambda: defaultdict(Decimal)
+    )
     subs = {
         sid: sub for sid, sub in runtime.entry.subentries.items() if sub.subentry_type in _KINDS
     }
     for rec in runtime.store.sessions:
         if not counts(rec.session):
             continue  # implausible: out of the statistics until accepted
-        for hour, kwh in _hours(rec).items():
+        hours = _hours(rec)
+        cost = session_cost_hours(rec.session, hours)
+        for hour, kwh in hours.items():
             for sid in (rec.vehicle_id, rec.session.location_id):
                 if sid in subs:
-                    series[sid][datetime.fromisoformat(hour)] += Decimal(kwh)
-    for sid, hours in series.items():
+                    series[sid, ENERGY][datetime.fromisoformat(hour)] += Decimal(kwh)
+                    series[sid, COST][datetime.fromisoformat(hour)] += cost[hour]
+    for (sid, quantity), hours in series.items():
         sub = subs[sid]
         rows, total = [], Decimal(0)
         for hour in sorted(hours):
             total += hours[hour]
             if since is None or hour >= since:
                 rows.append(StatisticData(start=hour, state=float(hours[hour]), sum=float(total)))
+        energy = quantity == ENERGY
         metadata = StatisticMetaData(
             mean_type=StatisticMeanType.NONE,
             has_sum=True,
-            name=sub.title,
+            name=sub.title if energy else f"{sub.title} cost",
             source=DOMAIN,
-            statistic_id=statistic_id(sub.subentry_type, sid),
-            unit_class="energy",
-            unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+            statistic_id=statistic_id(sub.subentry_type, sid, quantity),
+            unit_class="energy" if energy else None,
+            unit_of_measurement=(
+                UnitOfEnergy.KILO_WATT_HOUR if energy else runtime.hass.config.currency
+            ),
         )
         if rows:
             async_add_external_statistics(runtime.hass, metadata, rows)
