@@ -82,7 +82,8 @@ def _totals(hass: HomeAssistant) -> tuple[float, ...]:
     ids = [
         registry.async_get_entity_id("sensor", DOMAIN, f"{VEHICLE_ID}_{k}") for k in VEHICLE_KEYS
     ]
-    return tuple(float(hass.states.get(i).state) for i in ids if i)
+    assert all(ids), ids
+    return tuple(float(hass.states.get(i).state) for i in ids)
 
 
 async def test_add_session_stored_and_sensors_still(hass: HomeAssistant, zone, freezer) -> None:
