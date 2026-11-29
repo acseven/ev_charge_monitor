@@ -40,6 +40,20 @@
                 "merge_gap_min": "Juntar sessões separadas por menos de",
                 "min_session_kwh": "Ignorar sessões abaixo de"
               }
+            },
+            "savings": {
+              "name": "Poupança face a gasóleo",
+              "description": "Opcional. Com um preço do combustível (fixo ou de uma entidade) e um conta-quilómetros, uma estatística de poupança compara o custo do VE com um carro a gasóleo nos mesmos km.",
+              "data": {
+                "diesel_l_100km": "Consumo a gasóleo",
+                "fuel_price": "Preço fixo do combustível",
+                "fuel_price_entity": "Entidade do preço do combustível",
+                "odometer_entity": "Conta-quilómetros"
+              },
+              "data_description": {
+                "fuel_price_entity": "O seu estado numérico prevalece enquanto estiver disponível; senão, o preço fixo.",
+                "odometer_entity": "Em km."
+              }
             }
           }
         },
@@ -63,6 +77,20 @@
                 "end_after_min": "Terminar após sem carregar durante",
                 "merge_gap_min": "Juntar sessões separadas por menos de",
                 "min_session_kwh": "Ignorar sessões abaixo de"
+              }
+            },
+            "savings": {
+              "name": "Poupança face a gasóleo",
+              "description": "Opcional. Com um preço do combustível (fixo ou de uma entidade) e um conta-quilómetros, uma estatística de poupança compara o custo do VE com um carro a gasóleo nos mesmos km.",
+              "data": {
+                "diesel_l_100km": "Consumo a gasóleo",
+                "fuel_price": "Preço fixo do combustível",
+                "fuel_price_entity": "Entidade do preço do combustível",
+                "odometer_entity": "Conta-quilómetros"
+              },
+              "data_description": {
+                "fuel_price_entity": "O seu estado numérico prevalece enquanto estiver disponível; senão, o preço fixo.",
+                "odometer_entity": "Em km."
               }
             }
           }

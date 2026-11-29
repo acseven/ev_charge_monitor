@@ -25,7 +25,10 @@ from .const import (
     CONF_CHECK_ABS_KWH,
     CONF_CHECK_BELOW_PCT,
     CONF_CHECK_PCT,
+    CONF_DIESEL_L_100KM,
     CONF_END_AFTER_MIN,
+    CONF_FUEL_PRICE,
+    CONF_FUEL_PRICE_ENTITY,
     CONF_MERGE_GAP_MIN,
     CONF_METER,
     CONF_METER_DECIMALS,
@@ -34,6 +37,7 @@ from .const import (
     CONF_MIN_POWER_W,
     CONF_MIN_SESSION_KWH,
     CONF_NOTIFY_TARGET,
+    CONF_ODOMETER_ENTITY,
     CONF_OTHER_PRICE,
     CONF_PLUG_CONNECTED,
     CONF_PLUG_DISCONNECTED,
@@ -43,6 +47,7 @@ from .const import (
     CONF_PRICE_ENTITY,
     CONF_REMIND_AFTER_H,
     CONF_REPAIRS,
+    CONF_SAVINGS,
     CONF_SOC_ENTITY,
     CONF_START_CONFIRM_MIN,
     CONF_STATUS_ENTITY,
@@ -53,6 +58,7 @@ from .const import (
     DEFAULT_CHARGING_STATUS_VALUES,
     DEFAULT_CHECK_BELOW_PCT,
     DEFAULT_CHECK_PCT,
+    DEFAULT_DIESEL_L_100KM,
     DEFAULT_END_AFTER,
     DEFAULT_MERGE_GAP,
     DEFAULT_METER_DECIMALS,
@@ -276,7 +282,12 @@ class VehicleFlow(_SubentryFlow):
                 CONF_MERGE_GAP_MIN: DEFAULT_MERGE_GAP.total_seconds() / 60,
                 CONF_MIN_SESSION_KWH: float(DEFAULT_MIN_SESSION_KWH),
             },
+            CONF_SAVINGS: {CONF_DIESEL_L_100KM: DEFAULT_DIESEL_L_100KM},
         }
+
+    def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
+        """A vehicle saved before the savings section: the section defaults."""
+        return {CONF_SAVINGS: self._defaults()[CONF_SAVINGS]} | data
 
     def _schema(self) -> vol.Schema:
         return vol.Schema(
@@ -296,6 +307,19 @@ class VehicleFlow(_SubentryFlow):
                             vol.Optional(CONF_END_AFTER_MIN): _number(1, "min"),
                             vol.Optional(CONF_MERGE_GAP_MIN): _number(1, "min"),
                             vol.Optional(CONF_MIN_SESSION_KWH): _number(0.1, "kWh"),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
+                vol.Optional(CONF_SAVINGS): section(  # absent: no savings settings
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_DIESEL_L_100KM): _number(0.1, "L/100 km"),
+                            vol.Optional(CONF_FUEL_PRICE): _number(0.001, "EUR/L"),
+                            vol.Optional(CONF_FUEL_PRICE_ENTITY): _entity(
+                                ["sensor", "input_number", "number"]
+                            ),
+                            vol.Optional(CONF_ODOMETER_ENTITY): _entity("sensor"),
                         }
                     ),
                     {"collapsed": True},

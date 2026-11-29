@@ -55,6 +55,12 @@ CONF_START_CONFIRM_MIN: Final = "start_confirm_min"
 CONF_END_AFTER_MIN: Final = "end_after_min"
 CONF_MERGE_GAP_MIN: Final = "merge_gap_min"
 CONF_MIN_SESSION_KWH: Final = "min_session_kwh"
+CONF_SAVINGS: Final = "savings"  # section: savings vs a diesel car (all optional)
+CONF_DIESEL_L_100KM: Final = "diesel_l_100km"
+CONF_FUEL_PRICE: Final = "fuel_price"
+CONF_FUEL_PRICE_ENTITY: Final = "fuel_price_entity"
+CONF_ODOMETER_ENTITY: Final = "odometer_entity"
+DEFAULT_DIESEL_L_100KM: Final = 5.5
 
 # Location subentry data.
 CONF_ZONE: Final = "zone"

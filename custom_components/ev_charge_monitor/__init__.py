@@ -11,6 +11,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
+from . import savings
 from .backfill import async_clear, async_write, statistic_ids
 from .const import DOMAIN
 from .meter import EVENT_ACTION, async_handle_action_event, async_sync_meters
@@ -61,6 +62,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvConfigEntry) -> None:
         runtime.async_notify()  # month totals of the location sensors restart on the 1st
 
     entry.async_on_unload(async_track_time_change(hass, _new_day, hour=0, minute=0, second=1))
+
+    @callback
+    def _new_hour(now: datetime) -> None:  # after the recorder's hourly statistics
+        entry.async_create_background_task(
+            hass, savings.async_write(runtime), f"{DOMAIN}_savings_{entry.entry_id}"
+        )
+
+    entry.async_on_unload(async_track_time_change(hass, _new_hour, minute=15, second=0))
     # Live sessions stored before the statistics (slice 5) join the series; idempotent.
     entry.async_create_background_task(
         hass, _async_rebuild(runtime), f"{DOMAIN}_statistics_{entry.entry_id}"
