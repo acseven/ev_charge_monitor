@@ -82,7 +82,10 @@ TITLE = "EV Charge and Monitoring"
 
 
 def _entity(domain: str | list[str], device_class: str | None = None) -> sel.EntitySelector:
-    return sel.EntitySelector(sel.EntitySelectorConfig(domain=domain, device_class=device_class))
+    config: dict[str, Any] = {"domain": domain}
+    if device_class is not None:
+        config["device_class"] = device_class
+    return sel.EntitySelector(sel.EntitySelectorConfig(**config))
 
 
 def _number(step: float | str, unit: str, minimum: float = 0) -> sel.NumberSelector:
