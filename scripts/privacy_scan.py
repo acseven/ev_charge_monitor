@@ -36,6 +36,8 @@ ALLOWED_IDS = {
     "sensor.car_soc",
     "sensor.car_status",
     "sensor.car_location",
+    "sensor.car_plug",
+    "sensor.car_time_to_full",
     "sensor.old_car_status",
     "sensor.example_power",
     "sensor.example_status",
