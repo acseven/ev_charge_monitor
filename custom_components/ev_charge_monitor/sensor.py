@@ -58,6 +58,12 @@ def _source_status(v: VehicleRuntime) -> str:
     return "ok"
 
 
+def _eta(v: VehicleRuntime) -> datetime | None:
+    eta = v.alerts.eta(v.detector, dt_util.utcnow())
+    # Whole minutes: the estimate moves a little at every sample.
+    return None if eta is None else eta.eta.replace(second=0, microsecond=0)
+
+
 def _last_end(v: VehicleRuntime) -> datetime | None:
     history = v.history()
     return history[-1].session.end if history else None
@@ -159,6 +165,12 @@ SENSORS: tuple[EvSensorDescription, ...] = (
         monetary=True,
         value_fn=lambda v: round(v.totals(_month(v))[1], 2),
         last_reset_fn=_month,
+    ),
+    EvSensorDescription(
+        key="charge_eta",
+        translation_key="charge_eta",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_eta,
     ),
     EvSensorDescription(
         key="last_session_end",

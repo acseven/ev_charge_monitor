@@ -189,6 +189,11 @@ class SessionDetector:
         return self._soc
 
     @property
+    def power_kw(self) -> Decimal | None:
+        """Last known charging power in kW."""
+        return self._power_kw
+
+    @property
     def plug_state(self) -> PlugState:
         """Normalised plug state."""
         if self._plug is None:

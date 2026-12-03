@@ -121,6 +121,26 @@ state history is purged. The series starts at the first stored session of the ve
 when the sessions change. There is no savings statistic without a consumption, a price (fixed or
 entity) and an odometer.
 
+### Charge ETA and alerts
+
+The vehicle always has a **Charge ETA** sensor (a timestamp): while it charges, the time it
+reaches the target charge. It uses the car's own time when one is set, else
+(target − SoC) × usable capacity / (power × 0.95). It needs one of the two, and is empty when the car
+does not charge.
+
+| Field | Meaning |
+| --- | --- |
+| Target charge | Optional, %. Empty: the ETA is to 100 %, and there is no target or early-stop alert. |
+| Car's time to full | Optional. The car's end time (a timestamp) or its remaining time (s, min, h or d). It counts as the time to the target, so leave the target empty or set it to the car's own limit. |
+| Phone for alerts | Optional. A `notify.mobile_app_*` service. Without it there are no alerts. |
+| Alert before the ETA | Default 15 min. 0: off. |
+| Cable still connected alert after | Default 15 min after charging stopped. Only outside your locations (public chargers with idle fees) and only with a plug state. 0: off. |
+
+Alerts, each at most once per session: **Charge almost done** (the ETA is within the set
+minutes), **Target reached**, **Charging stopped** (paused or ended more than 2 % below the target with
+the plug still connected; needs a plug state) and **Cable still connected**. They are checked
+every minute, so one can come up to a minute late.
+
 ## Actions
 
 | Action | What it does |

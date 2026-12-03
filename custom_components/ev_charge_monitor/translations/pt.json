@@ -54,6 +54,23 @@
                 "fuel_price_entity": "O seu estado numérico prevalece enquanto estiver disponível; senão, o preço fixo.",
                 "odometer_entity": "Em km."
               }
+            },
+            "alerts": {
+              "name": "Fim previsto e alertas",
+              "description": "Opcional. Os alertas vão para um telemóvel; sem ele, só o sensor do fim previsto.",
+              "data": {
+                "target_soc": "Carga objetivo",
+                "time_to_full_entity": "Tempo do carro até cheio",
+                "notify_target": "Telemóvel para alertas",
+                "alert_minutes": "Alerta antes do fim previsto",
+                "cable_after_min": "Alerta de cabo ainda ligado após"
+              },
+              "data_description": {
+                "target_soc": "Vazio: o fim previsto é a 100 % e não há alerta de objetivo nem de paragem antecipada.",
+                "time_to_full_entity": "Opcional: a hora de fim do próprio carro (timestamp) ou o tempo que falta. Usado antes da estimativa pela potência e capacidade. Conta como o tempo até ao objetivo.",
+                "alert_minutes": "0: desligado.",
+                "cable_after_min": "Só fora dos seus locais (postos públicos, taxas de ocupação). Precisa do estado da ficha. 0: desligado."
+              }
             }
           }
         },
@@ -92,6 +109,23 @@
                 "fuel_price_entity": "O seu estado numérico prevalece enquanto estiver disponível; senão, o preço fixo.",
                 "odometer_entity": "Em km."
               }
+            },
+            "alerts": {
+              "name": "Fim previsto e alertas",
+              "description": "Opcional. Os alertas vão para um telemóvel; sem ele, só o sensor do fim previsto.",
+              "data": {
+                "target_soc": "Carga objetivo",
+                "time_to_full_entity": "Tempo do carro até cheio",
+                "notify_target": "Telemóvel para alertas",
+                "alert_minutes": "Alerta antes do fim previsto",
+                "cable_after_min": "Alerta de cabo ainda ligado após"
+              },
+              "data_description": {
+                "target_soc": "Vazio: o fim previsto é a 100 % e não há alerta de objetivo nem de paragem antecipada.",
+                "time_to_full_entity": "Opcional: a hora de fim do próprio carro (timestamp) ou o tempo que falta. Usado antes da estimativa pela potência e capacidade. Conta como o tempo até ao objetivo.",
+                "alert_minutes": "0: desligado.",
+                "cable_after_min": "Só fora dos seus locais (postos públicos, taxas de ocupação). Precisa do estado da ficha. 0: desligado."
+              }
             }
           }
         },
@@ -105,7 +139,8 @@
           }
         }
       },
-      "abort": { "reconfigure_successful": "O veículo foi atualizado." }
+      "abort": { "reconfigure_successful": "O veículo foi atualizado." },
+      "error": { "notify_target_unknown": "Escolha um telemóvel da lista (um serviço notify mobile_app)." }
     },
     "location": {
       "initiate_flow": { "user": "Adicionar local" },
@@ -220,6 +255,7 @@
       "total_cost": { "name": "Custo total" },
       "month_energy": { "name": "Energia este mês" },
       "month_cost": { "name": "Custo este mês" },
+      "charge_eta": { "name": "Fim previsto do carregamento" },
       "last_session_end": { "name": "Fim da última sessão" },
       "source_status": {
         "name": "Estado da fonte",

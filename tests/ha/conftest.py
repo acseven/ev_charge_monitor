@@ -42,7 +42,7 @@ def step1(data: dict) -> dict:
     return {k: v for k, v in data.items() if k not in VALUE_LISTS}
 
 
-def make_entry() -> MockConfigEntry:
+def make_entry(vehicle_data: dict = VEHICLE_DATA) -> MockConfigEntry:
     """Entry with one tariff, one location (zone.office) and one vehicle."""
     return MockConfigEntry(
         domain=DOMAIN,
@@ -68,7 +68,7 @@ def make_entry() -> MockConfigEntry:
                 subentry_id=VEHICLE_ID,
                 subentry_type="vehicle",
                 title="Car",
-                data=VEHICLE_DATA,
+                data=vehicle_data,
                 unique_id=None,
             ),
         ],

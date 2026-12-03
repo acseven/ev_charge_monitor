@@ -21,6 +21,9 @@ from homeassistant.helpers import selector as sel
 
 from .const import (
     CONF_ADVANCED,
+    CONF_ALERT_MINUTES,
+    CONF_ALERTS,
+    CONF_CABLE_AFTER_MIN,
     CONF_CHARGING_VALUES,
     CONF_CHECK_ABS_KWH,
     CONF_CHECK_BELOW_PCT,
@@ -51,10 +54,14 @@ from .const import (
     CONF_SOC_ENTITY,
     CONF_START_CONFIRM_MIN,
     CONF_STATUS_ENTITY,
+    CONF_TARGET_SOC,
     CONF_TARIFF,
+    CONF_TIME_TO_FULL_ENTITY,
     CONF_TRACKER_ENTITY,
     CONF_USABLE_CAPACITY,
     CONF_ZONE,
+    DEFAULT_ALERT_MINUTES,
+    DEFAULT_CABLE_AFTER_MIN,
     DEFAULT_CHARGING_STATUS_VALUES,
     DEFAULT_CHECK_BELOW_PCT,
     DEFAULT_CHECK_PCT,
@@ -175,6 +182,17 @@ class _SubentryFlow(ConfigSubentryFlow):
         """Reconfigure pre-fill from the stored data (a hook for keys added later)."""
         return data
 
+    def _notify_targets(self) -> list[str]:
+        """Mobile app notify services (decision 2: push goes to one phone)."""
+        services = self.hass.services.async_services_for_domain("notify")
+        return sorted(s for s in services if s.startswith("mobile_app_"))
+
+    def _check_target(self, section_data: dict[str, Any]) -> dict[str, str]:
+        target = section_data.get(CONF_NOTIFY_TARGET)
+        if target and target not in self._notify_targets():
+            return {"base": "notify_target_unknown"}
+        return {}
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Add."""
         errors: dict[str, str] = {}
@@ -286,11 +304,19 @@ class VehicleFlow(_SubentryFlow):
                 CONF_MIN_SESSION_KWH: float(DEFAULT_MIN_SESSION_KWH),
             },
             CONF_SAVINGS: {CONF_DIESEL_L_100KM: DEFAULT_DIESEL_L_100KM},
+            CONF_ALERTS: {
+                CONF_ALERT_MINUTES: DEFAULT_ALERT_MINUTES,
+                CONF_CABLE_AFTER_MIN: DEFAULT_CABLE_AFTER_MIN,
+            },
         }
 
     def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
-        """A vehicle saved before the savings section: the section defaults."""
-        return {CONF_SAVINGS: self._defaults()[CONF_SAVINGS]} | data
+        """A vehicle saved before the savings or alerts section: the section defaults."""
+        defaults = self._defaults()
+        return {k: defaults[k] for k in (CONF_SAVINGS, CONF_ALERTS)} | data
+
+    def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
+        return self._check_target(user_input.get(CONF_ALERTS, {}))
 
     def _schema(self) -> vol.Schema:
         return vol.Schema(
@@ -323,6 +349,28 @@ class VehicleFlow(_SubentryFlow):
                                 ["sensor", "input_number", "number"]
                             ),
                             vol.Optional(CONF_ODOMETER_ENTITY): _entity("sensor"),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
+                vol.Optional(CONF_ALERTS): section(  # absent: ETA to 100 %, no alerts
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_TARGET_SOC): sel.NumberSelector(
+                                sel.NumberSelectorConfig(
+                                    min=1,
+                                    max=100,
+                                    step=1,
+                                    mode=sel.NumberSelectorMode.BOX,
+                                    unit_of_measurement="%",
+                                )
+                            ),
+                            vol.Optional(CONF_TIME_TO_FULL_ENTITY): _entity("sensor"),
+                            vol.Optional(CONF_NOTIFY_TARGET): sel.SelectSelector(
+                                sel.SelectSelectorConfig(options=self._notify_targets())
+                            ),
+                            vol.Optional(CONF_ALERT_MINUTES): _number(1, "min"),
+                            vol.Optional(CONF_CABLE_AFTER_MIN): _number(1, "min"),
                         }
                     ),
                     {"collapsed": True},
@@ -400,15 +448,7 @@ class LocationFlow(_SubentryFlow):
         )
 
     def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
-        target = user_input.get(CONF_METER, {}).get(CONF_NOTIFY_TARGET)
-        if target and target not in self._notify_targets():
-            return {"base": "notify_target_unknown"}
-        return {}
-
-    def _notify_targets(self) -> list[str]:
-        """Mobile app notify services (decision 2: actionable push goes to one phone)."""
-        services = self.hass.services.async_services_for_domain("notify")
-        return sorted(s for s in services if s.startswith("mobile_app_"))
+        return self._check_target(user_input.get(CONF_METER, {}))
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Add; needs a tariff first."""
