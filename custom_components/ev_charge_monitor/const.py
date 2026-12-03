@@ -61,6 +61,13 @@ CONF_FUEL_PRICE: Final = "fuel_price"
 CONF_FUEL_PRICE_ENTITY: Final = "fuel_price_entity"
 CONF_ODOMETER_ENTITY: Final = "odometer_entity"
 DEFAULT_DIESEL_L_100KM: Final = 5.5
+CONF_ALERTS: Final = "alerts"  # section: charge ETA and alerts (plan 01, slice 3)
+CONF_TARGET_SOC: Final = "target_soc"
+CONF_TIME_TO_FULL_ENTITY: Final = "time_to_full_entity"
+CONF_ALERT_MINUTES: Final = "alert_minutes"  # minutes before the ETA; 0: off
+CONF_CABLE_AFTER_MIN: Final = "cable_after_min"  # 0: off
+DEFAULT_ALERT_MINUTES: Final = 15
+DEFAULT_CABLE_AFTER_MIN: Final = 15
 
 # Location subentry data.
 CONF_ZONE: Final = "zone"

@@ -37,6 +37,7 @@ KEYS = {
     "total_cost",
     "month_energy",
     "month_cost",
+    "charge_eta",
     "last_session_end",
     "source_status",
     "soc_energy_deviation",

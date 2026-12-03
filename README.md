@@ -21,6 +21,8 @@ No wallbox or energy meter required.
   entity); sessions elsewhere use a default price.
 - **Sensors** per vehicle: session energy, cost, duration and SoC gained; totals and this
   month's energy and cost; last session end; a `Charging` binary sensor and a `Session` event.
+- **Charge ETA and alerts**: the time the car reaches its target charge, and optional phone
+  alerts (almost done, target reached, stopped early, cable still connected at a public charger).
 - **Own meter per location** (optional): start and end readings from a phone notification or a
   dashboard box, a divergence check against the car energy, reminders and monthly export.
 - **History**: import past sessions from the recorder, add sessions by hand, and query them with

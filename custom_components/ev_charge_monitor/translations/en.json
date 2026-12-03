@@ -54,6 +54,23 @@
                 "fuel_price_entity": "Its numeric state wins while it is available; otherwise the fixed price.",
                 "odometer_entity": "In km."
               }
+            },
+            "alerts": {
+              "name": "Charge ETA and alerts",
+              "description": "Optional. Alerts go to one phone; without one, only the ETA sensor.",
+              "data": {
+                "target_soc": "Target charge",
+                "time_to_full_entity": "Car's time to full",
+                "notify_target": "Phone for alerts",
+                "alert_minutes": "Alert before the ETA",
+                "cable_after_min": "Cable still connected alert after"
+              },
+              "data_description": {
+                "target_soc": "Empty: the ETA is to 100 % and there is no target or early-stop alert.",
+                "time_to_full_entity": "Optional: the car's own end time (timestamp) or remaining time. Used before the estimate from power and capacity. It counts as the time to the target.",
+                "alert_minutes": "0: off.",
+                "cable_after_min": "Outside your locations only (public chargers, idle fees). Needs the plug state. 0: off."
+              }
             }
           }
         },
@@ -92,6 +109,23 @@
                 "fuel_price_entity": "Its numeric state wins while it is available; otherwise the fixed price.",
                 "odometer_entity": "In km."
               }
+            },
+            "alerts": {
+              "name": "Charge ETA and alerts",
+              "description": "Optional. Alerts go to one phone; without one, only the ETA sensor.",
+              "data": {
+                "target_soc": "Target charge",
+                "time_to_full_entity": "Car's time to full",
+                "notify_target": "Phone for alerts",
+                "alert_minutes": "Alert before the ETA",
+                "cable_after_min": "Cable still connected alert after"
+              },
+              "data_description": {
+                "target_soc": "Empty: the ETA is to 100 % and there is no target or early-stop alert.",
+                "time_to_full_entity": "Optional: the car's own end time (timestamp) or remaining time. Used before the estimate from power and capacity. It counts as the time to the target.",
+                "alert_minutes": "0: off.",
+                "cable_after_min": "Outside your locations only (public chargers, idle fees). Needs the plug state. 0: off."
+              }
             }
           }
         },
@@ -105,7 +139,8 @@
           }
         }
       },
-      "abort": { "reconfigure_successful": "The vehicle was updated." }
+      "abort": { "reconfigure_successful": "The vehicle was updated." },
+      "error": { "notify_target_unknown": "Choose a phone from the list (a mobile_app notify service)." }
     },
     "location": {
       "initiate_flow": { "user": "Add location" },
@@ -210,6 +245,7 @@
       "total_cost": { "name": "Total cost" },
       "month_energy": { "name": "Energy this month" },
       "month_cost": { "name": "Cost this month" },
+      "charge_eta": { "name": "Charge ETA" },
       "last_session_end": { "name": "Last session end" },
       "source_status": {
         "name": "Source status",

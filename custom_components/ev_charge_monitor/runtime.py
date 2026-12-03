@@ -24,6 +24,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from . import backfill
+from .alerts import ChargeAlerts
 from .backfill import session_hours
 from .const import (
     CONF_ADVANCED,
@@ -232,6 +233,9 @@ class VehicleRuntime:
         # session sensors' last_reset never moves back (recorder would double count).
         discarded = saved.get("discarded") if saved else None
         self._discarded: Session | None = Session.from_dict(discarded) if discarded else None
+        self.alerts = ChargeAlerts(
+            hass, self.id, self.name, sub.data, saved.get("alerts") if saved else None
+        )
         self._location_refreshed: datetime | None = None
         self._listeners: list[Listener] = []
 
@@ -313,10 +317,12 @@ class VehicleRuntime:
                 if meter := self.runtime.meters.get(self.location_id or ""):
                     meter.on_discarded(event.session.session_id)
                 self._keep_discarded(event.session)
+        self.alerts.update(self.detector, events, self.location_id, dt_util.utcnow())
         store = self.runtime.store
         store.detectors[self.id] = self.detector.to_dict() | {
             "location_id": self.location_id,
             "discarded": None if self._discarded is None else self._discarded.to_dict(),
+            "alerts": self.alerts.to_dict(),
         }
         if any(e.kind in (EventKind.STARTED, EventKind.ENDED) for e in events):
             # B1: no debounce at start / end, so an unclean stop does not lose the session.
