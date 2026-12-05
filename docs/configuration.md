@@ -150,6 +150,7 @@ every minute, so one can come up to a minute late.
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
 | `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy and cost statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
 | `accept_session` | Accepts one implausible imported session (see below): it counts again, and a later import never marks it again. |
+| `set_session_cost` | Overwrites the cost of one stored session (live, imported or manual) with the value you give. Energy, times and location stay as recorded. Totals, month sensors, cost statistics and savings use the new cost. The original cost is not kept and there is no way to clear the correction. The vehicle's **Last session cost** number does the same for the last finished session. |
 | `add_meter_reading` | Stores a reading of a location's own meter. |
 | `edit_meter_reading` | Changes a stored reading. |
 | `delete_meter_reading` | Removes a stored reading. |

@@ -65,6 +65,7 @@ from .const import (
     SUBENTRY_TARIFF,
     SUBENTRY_VEHICLE,
 )
+from .engine.costs import to_cents
 from .engine.detector import (
     DetectorConfig,
     DetectorEvent,
@@ -73,7 +74,7 @@ from .engine.detector import (
     Sample,
     SessionDetector,
 )
-from .engine.models import Session, SessionFlag, counts, to_utc
+from .engine.models import CostBreakdown, CostLine, Session, SessionFlag, counts, to_utc
 from .meter import MeterLocation, priced
 from .store import EvStore, StoredSession
 
@@ -172,9 +173,33 @@ class EvRuntime:
         s = rec.session
         s.location_id = location_id
         rec.price_per_kwh = self.price_for(location_id)
+        if SessionFlag.COST_CORRECTED in s.flags:
+            return  # typed cost stays
         s.cost = priced(s, rec.price_per_kwh)
         if s.cost is not None:
             s.flags.add(SessionFlag.PRICE_TODAY)
+
+    async def async_set_session_cost(self, rec: StoredSession, cost: Decimal) -> None:
+        """Overwrite the cost of a stored session (no original kept); totals follow.
+
+        Saved before it returns; on a failed save the old cost comes back. The cost series are
+        rebuilt from the Store, as the totals and the savings.
+        """
+        s = rec.session
+        old = s.cost, SessionFlag.COST_CORRECTED in s.flags
+        s.cost = CostBreakdown(lines=(CostLine("manual", "Corrected cost", to_cents(cost)),))
+        s.flags.add(SessionFlag.COST_CORRECTED)
+        try:
+            await self.store.async_save()
+        except BaseException:  # not saved (cancel included): as it was
+            s.cost = old[0]
+            if not old[1]:
+                s.flags.discard(SessionFlag.COST_CORRECTED)
+            backfill.async_write(self)  # a write during the save saw the new cost
+            self.async_notify()
+            raise
+        backfill.async_write(self)
+        self.async_notify()
 
     def live_at(self, location_id: str) -> list[Session]:
         """Sessions in progress at a location, by the same rule as the vehicle totals.

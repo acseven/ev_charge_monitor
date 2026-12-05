@@ -281,7 +281,8 @@
       }
     },
     "number": {
-      "meter_reading": { "name": "Meter reading" }
+      "meter_reading": { "name": "Meter reading" },
+      "last_session_cost": { "name": "Last session cost" }
     },
     "button": {
       "meter_register_start": { "name": "Register start reading" },
@@ -479,6 +480,15 @@
       "fields": {
         "config_entry_id": { "name": "Integration entry", "description": "The EV Charge and Monitoring entry." },
         "session_id": { "name": "Session", "description": "Session id (from get_sessions or the import response)." }
+      }
+    },
+    "set_session_cost": {
+      "name": "Correct session cost",
+      "description": "Overwrites the cost of one stored session (live, imported or manual). Energy, times and location stay as recorded; totals, statistics and savings use the new cost. The original cost is not kept.",
+      "fields": {
+        "config_entry_id": { "name": "Integration entry", "description": "The EV Charge and Monitoring entry." },
+        "session_id": { "name": "Session", "description": "Session id (from get_sessions or the import response)." },
+        "cost": { "name": "Cost", "description": "New total cost of the session, in the home currency. Zero or more." }
       }
     }
   },

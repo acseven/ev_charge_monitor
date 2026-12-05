@@ -101,6 +101,7 @@ the km driven minus the EV cost. See [docs/configuration.md](docs/configuration.
 | `ev_charge_monitor.add_session` | Stores one past session by hand. |
 | `ev_charge_monitor.delete_session` | Deletes one imported or manual session, with a dry run first. |
 | `ev_charge_monitor.accept_session` | Accepts one imported session that the import marked implausible. |
+| `ev_charge_monitor.set_session_cost` | Overwrites the cost of one stored session. Energy, times and location stay. |
 | `ev_charge_monitor.get_sessions` | Returns the sessions that match the filters, with totals. |
 
 Meter locations have more actions (add, edit, delete, match and export readings). See

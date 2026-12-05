@@ -246,3 +246,17 @@ accept_session:
       required: true
       selector:
         text:
+set_session_cost:
+  fields:
+    config_entry_id: *entry
+    session_id:
+      required: true
+      selector:
+        text:
+    cost:
+      required: true
+      selector:
+        number:
+          min: 0
+          step: any
+          mode: box

@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
+from homeassistant.components.number import (
+    NumberDeviceClass,
+    NumberEntity,
+    NumberEntityDescription,
+    NumberMode,
+)
 from homeassistant.const import UnitOfEnergy
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .entity import EvLocationEntity
+from .const import DOMAIN
+from .entity import EvLocationEntity, EvVehicleEntity
 from .runtime import EvConfigEntry
 
 DESCRIPTION = NumberEntityDescription(
@@ -29,6 +36,8 @@ async def async_setup_entry(
     runtime = entry.runtime_data
     for sid in runtime.meters:
         async_add_entities([MeterValue(runtime, sid, DESCRIPTION)], config_subentry_id=sid)
+    for vid, vehicle in runtime.vehicles.items():
+        async_add_entities([LastSessionCost(vehicle, COST_DESCRIPTION)], config_subentry_id=vid)
 
 
 class MeterValue(EvLocationEntity, NumberEntity):
@@ -52,3 +61,47 @@ class MeterValue(EvLocationEntity, NumberEntity):
         assert self.meter is not None
         self.meter.pending_value = Decimal(str(value))
         self.async_write_ha_state()
+
+
+COST_DESCRIPTION = NumberEntityDescription(
+    key="last_session_cost",
+    translation_key="last_session_cost",
+    device_class=NumberDeviceClass.MONETARY,
+    native_min_value=0,
+    native_max_value=1_000_000,
+    native_step=0.01,
+    mode=NumberMode.BOX,
+)
+
+
+class LastSessionCost(EvVehicleEntity, NumberEntity):
+    """Cost of the last finished session; typing a value overwrites it (cost only)."""
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        """Home currency."""
+        return self.hass.config.currency
+
+    def _last(self):
+        history = self.vehicle.history()
+        return history[-1] if history else None
+
+    @property
+    def available(self) -> bool:
+        """Needs a finished session that has a cost."""
+        rec = self._last()
+        return rec is not None and rec.session.cost is not None
+
+    @property
+    def native_value(self) -> float | None:
+        """Cost now (typed or computed)."""
+        rec = self._last()
+        return None if rec is None or rec.session.cost is None else float(rec.session.cost.total)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Overwrite the cost of the last session."""
+        if (rec := self._last()) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="session_not_found"
+            )
+        await self.vehicle.runtime.async_set_session_cost(rec, Decimal(str(value)))

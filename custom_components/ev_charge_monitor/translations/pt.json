@@ -291,7 +291,8 @@
       }
     },
     "number": {
-      "meter_reading": { "name": "Leitura do contador" }
+      "meter_reading": { "name": "Leitura do contador" },
+      "last_session_cost": { "name": "Custo da última sessão" }
     },
     "button": {
       "meter_register_start": { "name": "Registar leitura inicial" },
@@ -495,6 +496,15 @@
       "fields": {
         "config_entry_id": { "name": "Entrada da integração", "description": "A entrada EV Charge and Monitoring." },
         "session_id": { "name": "Sessão", "description": "Id da sessão (de get_sessions ou da resposta da importação)." }
+      }
+    },
+    "set_session_cost": {
+      "name": "Corrigir custo da sessão",
+      "description": "Substitui o custo de uma sessão guardada (em direto, importada ou manual). Energia, horas e local ficam como registados; totais, estatísticas e poupança usam o novo custo. O custo original não é guardado.",
+      "fields": {
+        "config_entry_id": { "name": "Entrada da integração", "description": "A entrada EV Charge and Monitoring." },
+        "session_id": { "name": "Sessão", "description": "Id da sessão (de get_sessions ou da resposta da importação)." },
+        "cost": { "name": "Custo", "description": "Novo custo total da sessão, na moeda da casa. Zero ou mais." }
       }
     }
   },
