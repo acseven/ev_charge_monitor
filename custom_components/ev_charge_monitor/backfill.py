@@ -1,13 +1,15 @@
 """External statistics (plan 02, section 6.1): kWh and cost per UTC hour per vehicle and location.
 
 Two series (energy, cost) per vehicle subentry and per configured location (``other`` /
-``unknown``: none), built from the Store. The live sensors' statistics are never written.
+``unknown``: none), built from the Store. The same hours are also imported into the long-term
+statistics of the vehicle's total and month sensors (R29), so their own history reaches back to
+the first session. That import is an upsert by (entity, hour): a second run gives the same rows.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -17,9 +19,14 @@ from homeassistant.components.recorder.models import (
     StatisticMeanType,
     StatisticMetaData,
 )
-from homeassistant.components.recorder.statistics import async_add_external_statistics
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    async_import_statistics,
+)
 from homeassistant.const import UnitOfEnergy
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SUBENTRY_LOCATION, SUBENTRY_VEHICLE
 from .engine.history import split_hours, spread_hours
@@ -34,6 +41,8 @@ if TYPE_CHECKING:
 KWH = Decimal("0.001")
 _KINDS = {SUBENTRY_VEHICLE: "vehicle", SUBENTRY_LOCATION: "location"}
 ENERGY, COST, SAVINGS = "energy", "cost", "savings"
+# vehicle sensor keys (total, month) that follow each series
+SENSOR_KEYS = {ENERGY: ("total_energy", "month_energy"), COST: ("total_cost", "month_cost")}
 
 
 def session_hours(session: Session) -> dict[str, str]:
@@ -144,11 +153,75 @@ def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
             if metadata["statistic_id"] not in runtime.store.statistics:
                 runtime.store.statistics.add(metadata["statistic_id"])
                 runtime.store.schedule_save()
+    _import_sensors(runtime, series, since)
     from . import savings  # import cycle: savings reads this module's cost hours
 
     runtime.entry.async_create_background_task(
         runtime.hass, savings.async_write(runtime), f"{DOMAIN}_savings_{runtime.entry.entry_id}"
     )
+
+
+def _import_sensors(
+    runtime: EvRuntime,
+    series: dict[tuple[str, str], dict[datetime, Decimal]],
+    since: datetime | None,
+) -> None:
+    """Import the vehicle series into the long-term statistics of its total and month sensors.
+
+    One row per complete UTC hour from the first session: total sensor state = sum = running
+    total; month sensor state = month to date (last_reset = the local month start), sum = the
+    same running total. Rows run to the last complete hour, so the recorder's own rows (written
+    before this import, with other sums) are replaced and the live ones continue from ours.
+    """
+    from .runtime import month_start  # import cycle: runtime imports this module
+
+    registry = er.async_get(runtime.hass)
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    for vid in runtime.vehicles:
+        for quantity, keys in SENSOR_KEYS.items():
+            hours = series.get((vid, quantity))
+            if not hours:
+                continue
+            energy = quantity == ENERGY
+            rows: dict[bool, list[StatisticData]] = {False: [], True: []}
+            total = month = Decimal(0)
+            reset = None
+            hour = min(hours)
+            while hour < end:
+                total += hours.get(hour, Decimal(0))
+                if (start := month_start(hour)) != reset:
+                    reset, month = start, Decimal(0)
+                month += hours.get(hour, Decimal(0))
+                if since is None or hour >= since:
+                    for monthly in (False, True):
+                        rows[monthly].append(
+                            StatisticData(
+                                start=hour,
+                                state=float(round(month if monthly else total, 2)),
+                                sum=float(total),
+                                last_reset=reset if monthly else None,
+                            )
+                        )
+                hour += timedelta(hours=1)
+            for monthly, key in zip((False, True), keys, strict=True):
+                entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{vid}_{key}")
+                if entity_id is None or not rows[monthly]:
+                    continue
+                async_import_statistics(
+                    runtime.hass,
+                    StatisticMetaData(
+                        mean_type=StatisticMeanType.NONE,
+                        has_sum=True,
+                        name=None,
+                        source="recorder",
+                        statistic_id=entity_id,
+                        unit_class="energy" if energy else None,
+                        unit_of_measurement=(
+                            UnitOfEnergy.KILO_WATT_HOUR if energy else runtime.hass.config.currency
+                        ),
+                    ),
+                    rows[monthly],
+                )
 
 
 def async_clear(hass: HomeAssistant, ids: list[str]) -> None:

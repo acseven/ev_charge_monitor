@@ -6,6 +6,12 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from homeassistant.components.recorder.models import (
+    StatisticData,
+    StatisticMeanType,
+    StatisticMetaData,
+)
+from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
@@ -147,3 +153,36 @@ def test_odometer_jump_counts_as_reset() -> None:
     fixed = savings.Settings(Decimal(10), Decimal(1), None, ODOMETER)
     out = savings.hourly_savings(hours, dict(zip(hours, km, strict=True)), {}, fixed, {})
     assert list(out.values()) == [0, 0, 0, 30]
+
+
+def _odometer_statistics(hass: HomeAssistant, rows: dict[timedelta, float]) -> None:
+    """Long-term statistics of a total_increasing odometer, as the recorder keeps them."""
+    meta = StatisticMetaData(
+        mean_type=StatisticMeanType.NONE,
+        has_sum=True,
+        name=None,
+        source="recorder",
+        statistic_id=ODOMETER,
+        unit_class="distance",
+        unit_of_measurement="km",
+    )
+    async_import_statistics(
+        hass, meta, [StatisticData(start=NOW - ago, state=km, sum=km) for ago, km in rows.items()]
+    )
+
+
+async def test_odometer_gap_from_car_statistics(hass: HomeAssistant, zone, freezer) -> None:
+    """R29: hours before the first state in the history take the odometer's long-term statistics."""
+    _odometer_statistics(hass, {6 * H: 900, 5 * H: 950})
+    rows = await _setup(hass, freezer, **FIXED)  # first session 07:00; first state 08:30 (1000)
+    assert rows[1][1] == pytest.approx(50 * 0.055 * 1.6)  # 950 -> 1000: the gap counts at 08:00
+    assert rows[2][1] == pytest.approx(100 * 0.055 * 1.6)
+
+
+async def test_no_odometer_history_starts_at_first_reading(
+    hass: HomeAssistant, zone, freezer
+) -> None:
+    """No long-term statistics for the odometer: savings start at its first reading."""
+    rows = await _setup(hass, freezer, **FIXED)
+    assert rows[1][1] == 0  # no earlier value: no km for the first reading
+    assert rows[2][1] == pytest.approx(100 * 0.055 * 1.6)
