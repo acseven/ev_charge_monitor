@@ -24,6 +24,7 @@
       "session": { "default": "mdi:car-electric" }
     },
     "number": {
+      "last_session_cost": { "default": "mdi:cash-edit" },
       "meter_reading": { "default": "mdi:meter-electric-outline" }
     },
     "button": {
@@ -42,6 +43,7 @@
     "import_sessions": { "service": "mdi:database-import" },
     "match_meter_readings": { "service": "mdi:link-variant" },
     "delete_session": { "service": "mdi:delete-clock" },
-    "accept_session": { "service": "mdi:check-decagram" }
+    "accept_session": { "service": "mdi:check-decagram" },
+    "set_session_cost": { "service": "mdi:cash-edit" }
   }
 }

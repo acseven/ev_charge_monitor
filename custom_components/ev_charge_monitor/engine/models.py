@@ -91,6 +91,7 @@ class SessionFlag(StrEnum):
     MANUAL = "manual"  # added by hand with add_session (plan 02, section 9)
     PRICE_TODAY = "price_today"  # past session priced with today's tariff price (plan 02, Q7.8)
     IMPLAUSIBLE = "implausible"  # imported, average power above the import limit: not counted
+    COST_CORRECTED = "cost_corrected"  # cost typed by the user: never priced again
     CONFIRMED = "confirmed"  # implausible, then accepted by the user: never flagged again
 
 

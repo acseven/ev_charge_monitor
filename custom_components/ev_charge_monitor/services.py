@@ -747,6 +747,24 @@ async def _accept_session(call: ServiceCall) -> ServiceResponse:
     return {"session": session_row(runtime, rec, call.hass.config.currency)}
 
 
+SET_SESSION_COST_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Required(ATTR_SESSION_ID): cv.string,
+        vol.Required("cost"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1_000_000)),
+    }
+)
+
+
+async def _set_session_cost(call: ServiceCall) -> ServiceResponse:
+    """Overwrite the cost of any stored session; energy, times and location stay."""
+    runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
+    if (rec := runtime.store.session(sid)) is None:
+        raise _error("session_not_found")
+    await runtime.async_set_session_cost(rec, _decimal(call.data["cost"]))
+    return {"session": session_row(runtime, rec, call.hass.config.currency)}
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
     hass.services.async_register(
@@ -767,6 +785,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         ("import_sessions", _import_sessions, IMPORT_SCHEMA, SupportsResponse.OPTIONAL),
         ("delete_session", _delete_session, DELETE_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
         ("accept_session", _accept_session, ACCEPT_SESSION_SCHEMA, SupportsResponse.OPTIONAL),
+        (
+            "set_session_cost",
+            _set_session_cost,
+            SET_SESSION_COST_SCHEMA,
+            SupportsResponse.OPTIONAL,
+        ),
     ):
         hass.services.async_register(
             DOMAIN, name, handler, schema=schema, supports_response=response

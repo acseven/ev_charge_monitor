@@ -40,6 +40,7 @@ KEYS = {
     "charge_eta",
     "last_session_end",
     "source_status",
+    "last_session_cost",
     "soc_energy_deviation",
     "session",
 }

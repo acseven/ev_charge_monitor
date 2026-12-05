@@ -571,7 +571,8 @@ class MeterLocation:
         if (rec := self.store.session(session_id)) is None:
             return None  # session in progress: checked at its end
         meter = self.meter_kwh(session_id)
-        rec.session.cost = priced(rec.session, rec.price_per_kwh, meter)
+        if SessionFlag.COST_CORRECTED not in rec.session.flags:
+            rec.session.cost = priced(rec.session, rec.price_per_kwh, meter)
         issue = ISSUE_PREFIX + session_id
         result = self.check(session_id)
         if result is None or result.ok:
