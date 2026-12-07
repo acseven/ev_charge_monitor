@@ -7,12 +7,20 @@ through ``ExternalPeriodTimeline``.
 
 Period tables — source and assumptions
 --------------------------------------
-Source: ERSE, "Períodos horários de energia elétrica em Portugal Continental" for BTN
-(low voltage, <= 41.4 kVA), as published by ERSE and reproduced by suppliers. Tables below were
-written from that publication from memory and must be re-checked.
+Source: ERSE, "Estudo técnico para a atualização dos períodos horários em Portugal continental"
+(PDF created 2026-08-05), https://www.erse.pt/media/nqpn01yb/estudo-técnico-atualização-dos-períodos-horários-em-pc.pdf
+- current maps: Quadro 2-7 (ciclo diário) and Quadro 2-8 (ciclo semanal), printed pp. 9-10;
+- BTN aggregation: Quadro 2-4 and p. 7 (vazio = vazio normal + super vazio; fora de vazio =
+  ponta + cheias);
+- season rule: p. 7 and footnote 10 (Decreto-Lei n.º 17/96).
+Checked on 2026-12-07 against that study. Not checked against the ``ha_erse`` integration.
+The older ERSE leaflet "Períodos horários na energia elétrica em Portugal" has two charts that
+disagree with the study (tri-hourly daily winter ponta from 08:30; one "Inverno / Verão" chart for
+bi-hourly weekly Saturday); the study is used.
 
-TODO(erse): verify every table against the current ERSE publication (and against the period
-definitions used by the ``ha_erse`` integration, which the tariff subentry may read instead).
+NOT YET IN FORCE: ERSE approved new BTN bi- and tri-hourly periods (study Quadros 5-1 and 5-2,
+printed pp. 71-72). Each BTN meter switches between 2027-07-01 and 2027-12-31. These tables hold
+the current periods only.
 
 Assumptions:
 - Winter/summer periods follow *legal time* (hora legal): summer = while Europe/Lisbon observes

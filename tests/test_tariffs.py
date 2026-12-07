@@ -9,6 +9,7 @@ from engine.models import EnergySegment, elapsed
 from engine.tariffs import (
     PERIOD_TABLES,
     Cycle,
+    DayType,
     ExternalPeriodTimeline,
     Period,
     Season,
@@ -126,6 +127,46 @@ def test_all_tables_present_and_start_at_midnight() -> None:
                     dt = local(2026, 1 if season is Season.WINTER else 7, 5 + day, 12)
                     assert t.period_at(dt) in t.periods
     assert all(sched[0][0].hour == 0 for sched in PERIOD_TABLES.values())
+
+# Current BTN period tables, written independently of ``PERIOD_TABLES`` from the ERSE study
+# "Estudo técnico para a atualização dos períodos horários em Portugal continental" (PDF created
+# 2026-08-05), Quadros 2-7 and 2-8 (printed pp. 9-10), with BTN aggregation from Quadro 2-4:
+# V = vazio, F = fora de vazio, C = cheias, P = ponta.
+_W, _S = Season.WINTER, Season.SUMMER
+_BTN_TABLES: dict[tuple[TariffKind, Cycle, Season, DayType], str] = {
+    (TariffKind.BI, Cycle.DAILY, _W, DayType.ALL): "V00:00 F08:00 V22:00",
+    (TariffKind.BI, Cycle.DAILY, _S, DayType.ALL): "V00:00 F08:00 V22:00",
+    (TariffKind.BI, Cycle.WEEKLY, _W, DayType.WEEKDAY): "V00:00 F07:00",
+    (TariffKind.BI, Cycle.WEEKLY, _S, DayType.WEEKDAY): "V00:00 F07:00",
+    (TariffKind.BI, Cycle.WEEKLY, _W, DayType.SATURDAY): "V00:00 F09:30 V13:00 F18:30 V22:00",
+    (TariffKind.BI, Cycle.WEEKLY, _S, DayType.SATURDAY): "V00:00 F09:00 V14:00 F20:00 V22:00",
+    (TariffKind.BI, Cycle.WEEKLY, _W, DayType.SUNDAY): "V00:00",
+    (TariffKind.BI, Cycle.WEEKLY, _S, DayType.SUNDAY): "V00:00",
+    (TariffKind.TRI, Cycle.DAILY, _W, DayType.ALL):
+        "V00:00 C08:00 P09:00 C10:30 P18:00 C20:30 V22:00",
+    (TariffKind.TRI, Cycle.DAILY, _S, DayType.ALL):
+        "V00:00 C08:00 P10:30 C13:00 P19:30 C21:00 V22:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _W, DayType.WEEKDAY):
+        "V00:00 C07:00 P09:30 C12:00 P18:30 C21:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _S, DayType.WEEKDAY): "V00:00 C07:00 P09:15 C12:15",
+    (TariffKind.TRI, Cycle.WEEKLY, _W, DayType.SATURDAY): "V00:00 C09:30 V13:00 C18:30 V22:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _S, DayType.SATURDAY): "V00:00 C09:00 V14:00 C20:00 V22:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _W, DayType.SUNDAY): "V00:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _S, DayType.SUNDAY): "V00:00",
+}
+_LETTER = {
+    Period.VAZIO: "V",
+    Period.FORA_VAZIO: "F",
+    Period.CHEIAS: "C",
+    Period.PONTA: "P",
+}
+
+
+def test_period_tables_match_erse_study() -> None:
+    assert set(PERIOD_TABLES) == set(_BTN_TABLES)
+    for key, sched in PERIOD_TABLES.items():
+        ours = " ".join(f"{_LETTER[p]}{t:%H:%M}" for t, p in sched)
+        assert ours == _BTN_TABLES[key], key
 
 
 def test_season_follows_dst_transitions() -> None:

@@ -28,6 +28,8 @@ DEFAULT_USABLE_CAPACITY_KWH: Final = Decimal(79)
 VAT_PT_MAINLAND: Final = Decimal(23)
 VAT_PT_MADEIRA: Final = Decimal(22)
 VAT_PT_AZORES: Final = Decimal(18)
+# IEC: 0.001 EUR/kWh is stated by supplier sites only; not verified from an official source
+# (AT / Diário da República / ERSE).
 DEFAULT_IEC_PER_KWH: Final = Decimal("0.001")
 
 DEFAULT_TIMEZONE: Final = "Europe/Lisbon"
