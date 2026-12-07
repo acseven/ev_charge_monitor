@@ -237,7 +237,10 @@ class EvRuntime:
                 )
             else:
                 split = {plan.period_at(session.start): session.energy_kwh}
-            kwh = sum(split.values(), Decimal(0))
+            last = next(reversed(split), None)  # Decimal division: the rest goes to the last
+            if last is not None:
+                split[last] += session.energy_kwh - sum(split.values(), Decimal(0))
+            kwh = session.energy_kwh
         session.tariff_split = split_to_dict(split)
         if not kwh:
             return plan.price_at(session.start)
@@ -271,9 +274,9 @@ class EvRuntime:
         """Move a stored session; it is priced with today's price there (``price_today``)."""
         s = rec.session
         s.location_id = location_id
-        rec.price_per_kwh = self.session_price(s, location_id)
         if SessionFlag.COST_CORRECTED in s.flags:
-            return  # typed cost stays
+            return  # typed cost stays, with the price and the split it was stored with
+        rec.price_per_kwh = self.session_price(s, location_id)
         s.cost = priced(s, rec.price_per_kwh)
         if s.cost is not None:
             s.flags.add(SessionFlag.PRICE_TODAY)

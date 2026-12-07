@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.ev_charge_monitor.const import DOMAIN
+from custom_components.ev_charge_monitor.engine.models import SessionFlag
 
 from .conftest import TARIFF_ID, charge, make_entry, set_car
 from .test_add_session import _add, _setup
@@ -131,6 +132,27 @@ async def test_add_session_spread_evenly(hass: HomeAssistant, freezer) -> None:
     assert rec.session.tariff_split == {"vazio": Decimal(10), "fora_vazio": Decimal(10)}
     assert rec.price_per_kwh == Decimal("0.15")
     assert "price_today" in rec.session.flags
+
+    start = dt_util.utcnow() - timedelta(hours=15)  # 21:00-00:00: 1 h Fora de vazio, 2 h Vazio
+    end = start + timedelta(hours=3)
+    await _add(hass, entry, device, 15, end=end, energy_kwh=7, location="Office")
+    (new,) = [r for r in entry.runtime_data.store.sessions if r.session.energy_kwh == 7]
+    split = new.session.tariff_split
+    assert split.keys() == {"fora_vazio", "vazio"}
+    assert sum(split.values()) == Decimal(7)  # exact: 7 / 3 h has no finite Decimal
+
+
+@pytest.mark.usefixtures("zone")
+async def test_relocate_corrected_keeps_price_and_split(hass: HomeAssistant, freezer) -> None:
+    """A typed cost stays, and so do the price and the split it was stored with."""
+    entry = await _start(hass, freezer, "2027-01-05 17:30:00+00:00", TRI_DAILY)
+    await charge(hass, freezer)
+    rec = entry.runtime_data.store.sessions[0]
+    rec.session.flags.add(SessionFlag.COST_CORRECTED)
+    price, split = rec.price_per_kwh, dict(rec.session.tariff_split)
+    entry.runtime_data.relocate(rec, "other")
+    assert rec.session.location_id == "other"
+    assert (rec.price_per_kwh, rec.session.tariff_split) == (price, split)
 
 
 @pytest.mark.usefixtures("zone")
