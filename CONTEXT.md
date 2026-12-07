@@ -28,6 +28,11 @@ Use these terms in code, docs, issues and UI copy. Portuguese UI terms in bracke
 | **Source status** | Health of the car entities: `ok`, `no_power`, `no_status`, `no_tariff`. |
 | **Export** | `export_meter_readings`: rows for one location and month, returned as a response (rows, TSV or Markdown). No file, no email. |
 | **Copy** [Copiar] | Dashboard action that copies a table as TSV or Markdown. |
+| **Contract** [Contrato] | A leasing or renting contract of a vehicle: start and end dates, a km limit, the odometer at the start, and optional prices per km. A section of the vehicle subentry. |
+| **Contract year** [Ano de contrato] | One year of a contract, from an anniversary of its start date. A short last year has a prorated km limit. |
+| **Km limit** [Limite de km] | The km a contract allows: per contract year (`annual`) or for the full contract (`total`). |
+| **Excess km** [Km em excesso] | Forecast km above the km limit at the end of the period, at the 90-day pace. |
+| **Pace** [Ritmo] | Km per day: over the last 90 days (90-day pace) or since the contract start (average pace). |
 
 ## Privacy
 

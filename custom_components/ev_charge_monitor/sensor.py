@@ -20,6 +20,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
     EntityCategory,
     UnitOfEnergy,
+    UnitOfLength,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
@@ -76,6 +77,7 @@ class EvSensorDescription(SensorEntityDescription):
     value_fn: Callable[[VehicleRuntime], Any]
     last_reset_fn: Callable[[VehicleRuntime], datetime | None] | None = None
     monetary: bool = False
+    attrs_fn: Callable[[VehicleRuntime], dict[str, Any] | None] | None = None
 
 
 def _shown(attr: Callable[[Any], Any]) -> Callable[[VehicleRuntime], Any]:
@@ -297,6 +299,77 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
 )
 
 
+def _contract(attr: str) -> Callable[[VehicleRuntime], Any]:
+    """A value of the km limit forecast (R4); the vehicle has a contract."""
+
+    def value(v: VehicleRuntime) -> Any:
+        f = v.contract.forecast() if v.contract else None
+        return None if f is None else getattr(f, attr)
+
+    return value
+
+
+def _contract_period_start(v: VehicleRuntime) -> datetime | None:
+    p = v.contract.period() if v.contract else None
+    return None if p is None else dt_util.start_of_local_day(p.start)
+
+
+def _contract_attrs(v: VehicleRuntime) -> dict[str, Any] | None:
+    p = v.contract.period() if v.contract else None
+    if p is None or v.contract is None:
+        return None
+    return {
+        "period_start": p.start.isoformat(),
+        "period_end": p.end.isoformat(),
+        "year_start_estimated": v.contract.estimated(),
+    }
+
+
+def _km(key: str, attr: str, **kwargs: Any) -> EvSensorDescription:
+    return EvSensorDescription(
+        key=key,
+        translation_key=key,
+        native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=kwargs.pop("state_class", SensorStateClass.MEASUREMENT),
+        suggested_display_precision=0,
+        value_fn=_contract(attr),
+        **kwargs,
+    )
+
+
+# Km limit of a leasing / renting contract (R4); only for a vehicle with a contract.
+CONTRACT_SENSORS: tuple[EvSensorDescription, ...] = (
+    _km(
+        "contract_km_used",
+        "used",
+        state_class=SensorStateClass.TOTAL,
+        last_reset_fn=_contract_period_start,
+        attrs_fn=_contract_attrs,
+    ),
+    _km("contract_km_left", "left"),
+    _km("contract_km_forecast_90d", "forecast_90d"),
+    _km("contract_km_forecast_avg", "forecast_avg"),
+    _km("contract_excess_km", "excess_km"),
+    EvSensorDescription(
+        key="contract_excess_cost",
+        translation_key="contract_excess_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        suggested_display_precision=2,
+        monetary=True,
+        value_fn=_contract("excess_cost"),
+    ),
+    EvSensorDescription(
+        key="contract_max_km_day",
+        translation_key="contract_max_km_day",
+        native_unit_of_measurement="km/d",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=_contract("max_km_day"),
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: EvConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
@@ -304,7 +377,11 @@ async def async_setup_entry(
     runtime = entry.runtime_data
     for sid, vehicle in runtime.vehicles.items():
         async_add_entities(
-            [EvSensor(vehicle, d) for d in SENSORS], config_subentry_id=sid
+            [
+                EvSensor(vehicle, d)
+                for d in SENSORS + (CONTRACT_SENSORS if vehicle.contract else ())
+            ],
+            config_subentry_id=sid,
         )
     for sid in runtime.subentries(SUBENTRY_LOCATION):
         meter = runtime.meters.get(sid)
@@ -371,4 +448,10 @@ class EvSensor(EvVehicleEntity, SensorEntity):
     def last_reset(self) -> datetime | None:
         """Start of the session / month for ``total`` sensors."""
         fn = self.entity_description.last_reset_fn
+        return None if fn is None else fn(self.vehicle)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Attributes from the description (contract period of the km used)."""
+        fn = self.entity_description.attrs_fn
         return None if fn is None else fn(self.vehicle)

@@ -22,16 +22,24 @@ from homeassistant.helpers import selector as sel
 from .const import (
     CONF_ADVANCED,
     CONF_ALERT_MINUTES,
+    CONF_ALERT_STEP_PCT,
     CONF_ALERTS,
     CONF_CABLE_AFTER_MIN,
     CONF_CHARGING_VALUES,
     CONF_CHECK_ABS_KWH,
     CONF_CHECK_BELOW_PCT,
     CONF_CHECK_PCT,
+    CONF_CONTRACT,
+    CONF_CONTRACT_END,
+    CONF_CONTRACT_START,
+    CONF_CONTRACT_START_KM,
     CONF_DIESEL_L_100KM,
     CONF_END_AFTER_MIN,
+    CONF_EXCESS_PRICE,
     CONF_FUEL_PRICE,
     CONF_FUEL_PRICE_ENTITY,
+    CONF_KM_LIMIT,
+    CONF_KM_LIMIT_KIND,
     CONF_MERGE_GAP_MIN,
     CONF_METER,
     CONF_METER_DECIMALS,
@@ -58,9 +66,11 @@ from .const import (
     CONF_TARIFF,
     CONF_TIME_TO_FULL_ENTITY,
     CONF_TRACKER_ENTITY,
+    CONF_UNDER_CREDIT,
     CONF_USABLE_CAPACITY,
     CONF_ZONE,
     DEFAULT_ALERT_MINUTES,
+    DEFAULT_ALERT_STEP_PCT,
     DEFAULT_CABLE_AFTER_MIN,
     DEFAULT_CHARGING_STATUS_VALUES,
     DEFAULT_CHECK_BELOW_PCT,
@@ -84,6 +94,7 @@ from .const import (
     SUBENTRY_TARIFF,
     SUBENTRY_VEHICLE,
 )
+from .engine.contract import LimitKind
 
 TITLE = "EV Charge and Monitoring"
 
@@ -101,6 +112,24 @@ def _number(step: float | str, unit: str, minimum: float = 0) -> sel.NumberSelec
             min=minimum, step=step, mode=sel.NumberSelectorMode.BOX, unit_of_measurement=unit
         )
     )
+
+
+_CONTRACT_KEYS = (CONF_CONTRACT_START, CONF_CONTRACT_END, CONF_KM_LIMIT, CONF_CONTRACT_START_KM)
+
+
+def _check_contract(user_input: dict[str, Any]) -> dict[str, str]:
+    """A contract needs its four keys, an end after the start and the savings odometer."""
+    contract = user_input.get(CONF_CONTRACT) or {}
+    given = [contract.get(k) not in (None, "") for k in _CONTRACT_KEYS]
+    if not any(given):
+        return {}  # no contract
+    if not all(given):
+        return {"base": "contract_incomplete"}
+    if contract[CONF_CONTRACT_END] <= contract[CONF_CONTRACT_START]:  # ISO dates
+        return {"base": "contract_dates"}
+    if not (user_input.get(CONF_SAVINGS) or {}).get(CONF_ODOMETER_ENTITY):
+        return {"base": "contract_needs_odometer"}
+    return {}
 
 
 _VALUES = sel.TextSelector(sel.TextSelectorConfig(multiple=True))
@@ -308,15 +337,19 @@ class VehicleFlow(_SubentryFlow):
                 CONF_ALERT_MINUTES: DEFAULT_ALERT_MINUTES,
                 CONF_CABLE_AFTER_MIN: DEFAULT_CABLE_AFTER_MIN,
             },
+            CONF_CONTRACT: {
+                CONF_KM_LIMIT_KIND: LimitKind.ANNUAL.value,
+                CONF_ALERT_STEP_PCT: DEFAULT_ALERT_STEP_PCT,
+            },
         }
 
     def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
-        """A vehicle saved before the savings or alerts section: the section defaults."""
+        """A vehicle saved before an optional section: the section defaults."""
         defaults = self._defaults()
-        return {k: defaults[k] for k in (CONF_SAVINGS, CONF_ALERTS)} | data
+        return {k: defaults[k] for k in (CONF_SAVINGS, CONF_ALERTS, CONF_CONTRACT)} | data
 
     def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
-        return self._check_target(user_input.get(CONF_ALERTS, {}))
+        return self._check_target(user_input.get(CONF_ALERTS, {})) or _check_contract(user_input)
 
     def _schema(self) -> vol.Schema:
         return vol.Schema(
@@ -349,6 +382,26 @@ class VehicleFlow(_SubentryFlow):
                                 ["sensor", "input_number", "number"]
                             ),
                             vol.Optional(CONF_ODOMETER_ENTITY): _entity("sensor"),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
+                vol.Optional(CONF_CONTRACT): section(  # km limit (R4); empty: no contract
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_CONTRACT_START): sel.DateSelector(),
+                            vol.Optional(CONF_CONTRACT_END): sel.DateSelector(),
+                            vol.Optional(CONF_KM_LIMIT_KIND): sel.SelectSelector(
+                                sel.SelectSelectorConfig(
+                                    options=[k.value for k in LimitKind],
+                                    translation_key=CONF_KM_LIMIT_KIND,
+                                )
+                            ),
+                            vol.Optional(CONF_KM_LIMIT): _number(1, "km", 1),
+                            vol.Optional(CONF_CONTRACT_START_KM): _number(1, "km"),
+                            vol.Optional(CONF_EXCESS_PRICE): _number(0.001, "EUR/km"),
+                            vol.Optional(CONF_UNDER_CREDIT): _number(0.001, "EUR/km"),
+                            vol.Optional(CONF_ALERT_STEP_PCT): _number(1, "%"),
                         }
                     ),
                     {"collapsed": True},

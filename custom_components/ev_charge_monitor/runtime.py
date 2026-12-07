@@ -65,6 +65,7 @@ from .const import (
     SUBENTRY_TARIFF,
     SUBENTRY_VEHICLE,
 )
+from .contract import KmContract
 from .engine.costs import to_cents
 from .engine.detector import (
     DetectorConfig,
@@ -264,6 +265,7 @@ class VehicleRuntime:
         )
         self._location_refreshed: datetime | None = None
         self._listeners: list[Listener] = []
+        self.contract = KmContract.create(self)
 
     # ------------------------------------------------------------------ wiring
     @callback

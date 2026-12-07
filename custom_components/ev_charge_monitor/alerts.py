@@ -195,20 +195,32 @@ class ChargeAlerts:
             self._send(alert, detector.soc, eta)
 
     def _send(self, alert: Alert, soc: float | None, eta: EtaResult | None) -> None:
-        if not self._target_ok():
-            return
-        lang = "pt" if (self.hass.config.language or "").startswith("pt") else "en"
-        title, message = _TEXT[lang][alert.kind]
+        title, message = _TEXT[self.language][alert.kind]
         minutes = round(eta.minutes) if alert.kind is AlertKind.MINUTES_BEFORE and eta else None
+        text = message.format(
+            car=self.name,
+            minutes=minutes if minutes is not None else alert.minutes,
+            soc="?" if soc is None else f"{soc:.0f}",
+            target=f"{self.target_soc or 100:.0f}",
+        )
+        self.notify(title, text, "charge")
+
+    @property
+    def language(self) -> str:
+        """``pt`` or ``en`` for the texts in code."""
+        return "pt" if (self.hass.config.language or "").startswith("pt") else "en"
+
+    def notify(self, title: str, message: str, tag: str) -> bool:
+        """Push to the vehicle's notify target; each push of one ``tag`` replaces the last.
+
+        False: no target, or its notify service is not there (nothing sent).
+        """
+        if not self.notify_target or not self._target_ok():
+            return False
         data = {
             "title": title,
-            "message": message.format(
-                car=self.name,
-                minutes=minutes if minutes is not None else alert.minutes,
-                soc="?" if soc is None else f"{soc:.0f}",
-                target=f"{self.target_soc or 100:.0f}",
-            ),
-            "data": {"tag": f"evcm_{self.vehicle_id[:12]}_charge"},  # each replaces the last
+            "message": message,
+            "data": {"tag": f"evcm_{self.vehicle_id[:12]}_{tag}"},
         }
 
         async def call() -> None:
@@ -219,6 +231,7 @@ class ChargeAlerts:
                 _LOGGER.warning("Vehicle %s: alert failed: %s", self.vehicle_id, type(err).__name__)
 
         self.hass.async_create_task(call(), f"{DOMAIN} charge alert")
+        return True
 
     def _target_ok(self) -> bool:
         if self.hass.services.has_service("notify", str(self.notify_target)):

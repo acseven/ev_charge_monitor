@@ -55,6 +55,27 @@
                 "odometer_entity": "In km."
               }
             },
+            "contract": {
+              "name": "Km limit (leasing / renting)",
+              "description": "Optional. Needs the odometer in the savings section. Empty: no km limit.",
+              "data": {
+                "contract_start": "Contract start",
+                "contract_end": "Contract end",
+                "km_limit_kind": "Km limit counts",
+                "km_limit": "Km limit",
+                "contract_start_km": "Odometer at the contract start",
+                "excess_price": "Price per excess km",
+                "under_credit": "Credit per km under the limit",
+                "alert_step_pct": "Alert again every"
+              },
+              "data_description": {
+                "contract_end": "The day the contract ends (not counted).",
+                "km_limit": "Per contract year, or for the full contract.",
+                "excess_price": "Optional. Without it, the excess cost is unknown above the limit.",
+                "under_credit": "Optional. Only if the contract pays back km not used.",
+                "alert_step_pct": "Percent of the limit. 0: the first alert only."
+              }
+            },
             "alerts": {
               "name": "Charge ETA and alerts",
               "description": "Optional. Alerts go to one phone; without one, only the ETA sensor.",
@@ -110,6 +131,27 @@
                 "odometer_entity": "In km."
               }
             },
+            "contract": {
+              "name": "Km limit (leasing / renting)",
+              "description": "Optional. Needs the odometer in the savings section. Empty: no km limit.",
+              "data": {
+                "contract_start": "Contract start",
+                "contract_end": "Contract end",
+                "km_limit_kind": "Km limit counts",
+                "km_limit": "Km limit",
+                "contract_start_km": "Odometer at the contract start",
+                "excess_price": "Price per excess km",
+                "under_credit": "Credit per km under the limit",
+                "alert_step_pct": "Alert again every"
+              },
+              "data_description": {
+                "contract_end": "The day the contract ends (not counted).",
+                "km_limit": "Per contract year, or for the full contract.",
+                "excess_price": "Optional. Without it, the excess cost is unknown above the limit.",
+                "under_credit": "Optional. Only if the contract pays back km not used.",
+                "alert_step_pct": "Percent of the limit. 0: the first alert only."
+              }
+            },
             "alerts": {
               "name": "Charge ETA and alerts",
               "description": "Optional. Alerts go to one phone; without one, only the ETA sensor.",
@@ -140,7 +182,12 @@
         }
       },
       "abort": { "reconfigure_successful": "The vehicle was updated." },
-      "error": { "notify_target_unknown": "Choose a phone from the list (a mobile_app notify service)." }
+      "error": {
+        "notify_target_unknown": "Choose a phone from the list (a mobile_app notify service).",
+        "contract_incomplete": "Fill the contract start, end, km limit and the odometer at the start, or leave all four empty.",
+        "contract_dates": "The contract end must be after the start.",
+        "contract_needs_odometer": "A km limit needs the odometer in the savings section."
+      }
     },
     "location": {
       "initiate_flow": { "user": "Add location" },
@@ -237,6 +284,20 @@
       "charging": { "name": "Charging" }
     },
     "sensor": {
+      "contract_km_used": {
+        "name": "Contract km used",
+        "state_attributes": {
+          "period_start": { "name": "Period start" },
+          "period_end": { "name": "Period end" },
+          "year_start_estimated": { "name": "Year start km estimated" }
+        }
+      },
+      "contract_km_left": { "name": "Contract km left" },
+      "contract_km_forecast_90d": { "name": "Contract km forecast (90-day pace)" },
+      "contract_km_forecast_avg": { "name": "Contract km forecast (average pace)" },
+      "contract_excess_km": { "name": "Forecast excess km" },
+      "contract_excess_cost": { "name": "Forecast excess cost" },
+      "contract_max_km_day": { "name": "Max km per day" },
       "session_energy": { "name": "Session energy" },
       "session_cost": { "name": "Session cost" },
       "session_duration": { "name": "Session duration" },
@@ -527,6 +588,7 @@
     "no_range_before_live": { "message": "Nothing to import: no time is left in the range before the first live session or now." }
   },
   "selector": {
+    "km_limit_kind": { "options": { "annual": "Per contract year", "total": "For the full contract" } },
     "meter_mode": {
       "options": { "none": "No own meter", "manual": "Own meter, manual reading" }
     }
