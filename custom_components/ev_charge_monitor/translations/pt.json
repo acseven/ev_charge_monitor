@@ -71,7 +71,7 @@
               "data_description": {
                 "contract_end": "O dia em que o contrato acaba (não conta).",
                 "km_limit": "Por ano de contrato, ou para o contrato todo.",
-                "excess_price": "Opcional. Sem ele, o sensor de custo do excesso fica desconhecido.",
+                "excess_price": "Opcional. Sem ele, o custo do excesso fica desconhecido acima do limite.",
                 "under_credit": "Opcional. Só se o contrato devolver os km não usados.",
                 "alert_step_pct": "Percentagem do limite. 0: só o primeiro alerta."
               }
@@ -147,7 +147,7 @@
               "data_description": {
                 "contract_end": "O dia em que o contrato acaba (não conta).",
                 "km_limit": "Por ano de contrato, ou para o contrato todo.",
-                "excess_price": "Opcional. Sem ele, o sensor de custo do excesso fica desconhecido.",
+                "excess_price": "Opcional. Sem ele, o custo do excesso fica desconhecido acima do limite.",
                 "under_credit": "Opcional. Só se o contrato devolver os km não usados.",
                 "alert_step_pct": "Percentagem do limite. 0: só o primeiro alerta."
               }

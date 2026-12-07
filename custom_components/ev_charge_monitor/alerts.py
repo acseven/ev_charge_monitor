@@ -210,10 +210,13 @@ class ChargeAlerts:
         """``pt`` or ``en`` for the texts in code."""
         return "pt" if (self.hass.config.language or "").startswith("pt") else "en"
 
-    def notify(self, title: str, message: str, tag: str) -> None:
-        """Push to the vehicle's notify target; each push of one ``tag`` replaces the last."""
+    def notify(self, title: str, message: str, tag: str) -> bool:
+        """Push to the vehicle's notify target; each push of one ``tag`` replaces the last.
+
+        False: no target, or its notify service is not there (nothing sent).
+        """
         if not self.notify_target or not self._target_ok():
-            return
+            return False
         data = {
             "title": title,
             "message": message,
@@ -228,6 +231,7 @@ class ChargeAlerts:
                 _LOGGER.warning("Vehicle %s: alert failed: %s", self.vehicle_id, type(err).__name__)
 
         self.hass.async_create_task(call(), f"{DOMAIN} charge alert")
+        return True
 
     def _target_ok(self) -> bool:
         if self.hass.services.has_service("notify", str(self.notify_target)):

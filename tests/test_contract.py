@@ -148,6 +148,17 @@ def test_no_price_no_cost() -> None:
     assert f.excess_km == 5800
 
 
+def test_credit_without_excess_price() -> None:
+    """Each sign on its own: a credit works without an excess price (review #36, 7)."""
+    credit_only = replace(TOTAL, excess_price=None, under_credit=Decimal("0.05"))
+    f = _at(400, 16000, 30, credit_only)
+    assert f is not None
+    assert f.excess_cost == Decimal("-406.00")
+    f = _at(400, 16000, 50, credit_only)
+    assert f is not None
+    assert f.excess_cost is None  # above the limit, no price
+
+
 def test_no_value_90_days_ago_uses_the_average_pace() -> None:
     f = _at(400, 16000)
     assert f is not None

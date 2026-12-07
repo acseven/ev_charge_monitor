@@ -71,7 +71,7 @@
               "data_description": {
                 "contract_end": "The day the contract ends (not counted).",
                 "km_limit": "Per contract year, or for the full contract.",
-                "excess_price": "Optional. Without it, the excess cost sensor is unknown.",
+                "excess_price": "Optional. Without it, the excess cost is unknown above the limit.",
                 "under_credit": "Optional. Only if the contract pays back km not used.",
                 "alert_step_pct": "Percent of the limit. 0: the first alert only."
               }
@@ -147,7 +147,7 @@
               "data_description": {
                 "contract_end": "The day the contract ends (not counted).",
                 "km_limit": "Per contract year, or for the full contract.",
-                "excess_price": "Optional. Without it, the excess cost sensor is unknown.",
+                "excess_price": "Optional. Without it, the excess cost is unknown above the limit.",
                 "under_credit": "Optional. Only if the contract pays back km not used.",
                 "alert_step_pct": "Percent of the limit. 0: the first alert only."
               }

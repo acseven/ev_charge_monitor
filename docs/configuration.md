@@ -153,7 +153,7 @@ section. With a contract, the vehicle gets 7 more sensors.
 | Km limit counts | **Per contract year** (from each anniversary of the start date) or **For the full contract**. |
 | Km limit | The km allowed per contract year, or for the full contract. |
 | Odometer at the contract start | The odometer value at the start date. |
-| Price per excess km | Optional. Without it, the excess cost sensor is unknown. |
+| Price per excess km | Optional. Without it, the excess cost is unknown above the limit. |
 | Credit per km under the limit | Optional. Only if the contract pays back the km not used. |
 | Alert again every | Default 10 % of the limit. 0: the first alert only. |
 
@@ -173,7 +173,8 @@ The paces need 7 days of data. Without an odometer value 90 days ago, the 90-day
 average pace. A short last contract year has the limit prorated by days. The odometer at each
 anniversary comes from the odometer's statistics or history, and is kept; with no value at the
 anniversary, the first value after it is used and `year_start_estimated` is true. After the
-contract end, the values stay at the end of the contract.
+contract end, the values stay at the end of the contract (unknown until the odometer at the end
+is read from its statistics or history).
 
 With a **Phone for alerts** (Charge ETA and alerts section), a push comes when the forecast
 excess goes above 0 km, then again at each step (default 10 % of the limit). It gives the km

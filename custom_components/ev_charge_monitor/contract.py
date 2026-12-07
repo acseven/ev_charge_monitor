@@ -145,8 +145,8 @@ class KmContract:
             return None
         state = self.vehicle.hass.states.get(self.odometer)
         odometer = None if state is None else _dec(state.state)
-        if now.date() >= self.contract.end and (end_km := _dec(self.kept.get("end_km"))):
-            odometer = end_km  # the car may be gone: the km at the end
+        if now.date() >= self.contract.end:
+            odometer = _dec(self.kept.get("end_km"))  # the car may be gone; None: not read yet
         return forecast(self.contract, now, odometer, self._year_start_km(p), self._window_km)
 
     async def async_refresh(self) -> None:
@@ -164,12 +164,13 @@ class KmContract:
             return min(values.items()) if values else None
 
         if p.start != c.start and kept.get("period") != p.start.isoformat():
-            year_start = self._local(p.start)
+            # The row of the hour before ends at local midnight: its value is the year start.
+            year_start = _hour(self._local(p.start) - HOUR)
             if found := await first(year_start):
                 kept.update(
                     period=p.start.isoformat(),
                     year_start_km=str(found[1]),
-                    estimated=found[0] != _hour(year_start),
+                    estimated=found[0] != year_start,
                 )
         if (
             now.date() >= c.end
@@ -182,9 +183,9 @@ class KmContract:
         if window > dt_util.as_utc(self._local(c.start)):
             values = await savings._values(hass, self.odometer, window, window + HOUR, _KEYS)
             self._window_km = values.get(window)
-        self.vehicle.runtime.store.schedule_save()
         if now.date() < c.end:
             self._alert(p, now)
+        self.vehicle.runtime.store.schedule_save()
 
     def _alert(self, p: Period, now: datetime) -> None:
         """Push when the level is above the highest one sent in this period."""
@@ -196,13 +197,13 @@ class KmContract:
         sent = kept.get("level", 0) if kept.get("level_period") == p.start.isoformat() else 0
         if level <= sent or f.excess_km is None:
             return
-        kept.update(level=level, level_period=p.start.isoformat())
         title, text = _TEXT[alerts.language]
         message = text.format(car=self.vehicle.name, km=f"{f.excess_km:.0f}", date=p.end)
         if f.excess_cost is not None:
             currency = self.vehicle.hass.config.currency
             message += _COST[alerts.language].format(cost=f"{f.excess_cost:.2f}", currency=currency)
-        alerts.notify(title, message, "km")
+        if alerts.notify(title, message, "km"):  # not sent: try again at the next check
+            kept.update(level=level, level_period=p.start.isoformat())
 
 
 async def async_refresh(runtime: EvRuntime) -> None:

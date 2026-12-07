@@ -31,6 +31,7 @@ ODOMETER = "sensor.x"  # the odometer, as in test_savings
 PHONE = "mobile_app_phone"
 NOW = datetime(2026, 4, 14, tzinfo=UTC)  # 400 days after the start of TOTAL
 DAY = timedelta(days=1)
+HOUR = timedelta(hours=1)
 
 TOTAL = {
     "contract_start": "2025-03-10",
@@ -156,7 +157,7 @@ async def test_year_start_km_from_statistics_then_kept(
     hass: HomeAssistant, zone, freezer, monkeypatch
 ) -> None:
     """Contract year 3 starts on 1 April 2026 at 30 000 km; kept when the history is gone."""
-    stats = {YEAR2: 30000, NOW - 90 * DAY: 25000}
+    stats = {YEAR2 - HOUR: 30000, NOW - 90 * DAY: 25000}  # the row that ends at midnight
     entry, _ = await _setup(hass, freezer, ANNUAL, km=30500, stats=stats)
     assert _value(hass, "contract_km_used") == 500
     used = _state(hass, "contract_km_used")
@@ -200,7 +201,7 @@ async def test_alert_once_per_level(hass: HomeAssistant, zone, freezer) -> None:
 async def test_alert_level_resets_in_a_new_contract_year(
     hass: HomeAssistant, zone, freezer
 ) -> None:
-    entry, calls = await _setup(hass, freezer, ANNUAL, km=33000, stats={YEAR2: 30000})
+    entry, calls = await _setup(hass, freezer, ANNUAL, km=33000, stats={YEAR2 - HOUR: 30000})
     assert len(calls) == 1
     store = entry.runtime_data.store
     store.contracts[VEHICLE_ID]["level_period"] = "2025-04-01"  # sent in the last year
@@ -280,3 +281,27 @@ async def test_form_empty_section_is_no_contract(hass: HomeAssistant, entry) -> 
     """Only the suggested kind and step: no contract, no error."""
     result = await _reconfigure(hass, entry, {"km_limit_kind": "annual", "alert_step_pct": 10})
     assert result.get("errors") in (None, {})
+
+
+async def test_alert_waits_for_the_phone(hass: HomeAssistant, zone, freezer) -> None:
+    """No notify service at the first check: the level is not marked as sent (review #36, 2)."""
+    entry, _ = await _setup(hass, freezer, phone=False)
+    calls = async_mock_service(hass, "notify", PHONE)
+    await _refresh(hass, entry)
+    assert len(calls) == 1
+
+
+async def test_after_the_end_unknown_until_the_end_km(
+    hass: HomeAssistant, zone, freezer, monkeypatch
+) -> None:
+    """After the end, the live odometer is not used (review #36, 4)."""
+    entry, _ = await _setup(hass, freezer)
+
+    async def no_history(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr(savings, "_values", no_history)
+    freezer.move_to(datetime(2028, 3, 20, tzinfo=UTC))
+    hass.states.async_set(ODOMETER, "60000", {"unit_of_measurement": "km"})
+    await _refresh(hass, entry)
+    assert _state(hass, "contract_km_used").state == "unknown"

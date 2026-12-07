@@ -144,13 +144,18 @@ def forecast(
 
 
 def _excess(contract: Contract, p: Period, km: Decimal) -> tuple[Decimal, Decimal | None]:
-    """(excess km, cost): above the limit at the excess price; under it at the credit, if any."""
+    """(excess km, cost): above the limit at the excess price; under it at the credit, if any.
+
+    Each sign on its own: no price, no cost above the limit; no credit, 0 under it (None when
+    the contract has no money at all).
+    """
     diff = km - p.limit
-    if contract.excess_price is None:
-        return max(Decimal(0), diff), None
+    price, credit = contract.excess_price, contract.under_credit
     if diff > 0:
-        return diff, diff * contract.excess_price
-    return Decimal(0), diff * contract.under_credit if contract.under_credit else Decimal(0)
+        return diff, None if price is None else diff * price
+    if credit:
+        return Decimal(0), diff * credit
+    return Decimal(0), None if price is None and credit is None else Decimal(0)
 
 
 def alert_level(excess_km: Decimal | None, limit: Decimal, step_pct: Decimal) -> int:
