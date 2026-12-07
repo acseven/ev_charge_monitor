@@ -6,8 +6,25 @@ Each one can be changed later with **Reconfigure**.
 
 ## Tariffs
 
-A simple tariff: one price per kWh, fixed (**Price**) or read from an entity (**Price entity**).
+**Tariff type**:
+
+- **Simple**: one price per kWh, fixed (**Price**) or read from an entity (**Price entity**).
+- **Bi-hourly** or **tri-hourly**: a fixed price per ERSE period, in the **ERSE periods**
+  section. Bi-hourly needs the **Vazio** and **Fora de vazio** prices; tri-hourly needs the
+  **Vazio**, **Cheias** and **Ponta** prices. **Cycle**: daily or weekly, as in your contract.
+
 The currency is the one set in Home Assistant.
+
+A session at a bi- or tri-hourly tariff is split by ERSE period (the session's tariff split),
+and its price is the average of that split. A session without a power timeline (imported,
+added by hand, moved or discarded) is spread evenly from its start to its end.
+
+**New ERSE periods from** (optional): ERSE changes the BTN periods; your grid operator switches
+each meter between 1 July and 31 December 2027. Set the date the operator gives you. From
+00:00 of that day (local time), sessions use the new periods; before it, and while the field is
+empty, they use the old periods. From 1 July 2027 a bi- or tri-hourly tariff without this date
+shows a repair issue. Stored sessions keep their cost: a change to the tariff does not re-price
+them.
 
 ## Locations
 

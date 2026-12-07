@@ -1,6 +1,6 @@
 """Tests for ERSE tariff periods and energy split."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -8,6 +8,7 @@ import pytest
 from engine.models import EnergySegment, elapsed
 from engine.tariffs import (
     PERIOD_TABLES,
+    PERIOD_TABLES_2027,
     Cycle,
     DayType,
     ExternalPeriodTimeline,
@@ -167,6 +168,87 @@ def test_period_tables_match_erse_study() -> None:
     for key, sched in PERIOD_TABLES.items():
         ours = " ".join(f"{_LETTER[p]}{t:%H:%M}" for t, p in sched)
         assert ours == _BTN_TABLES[key], key
+
+
+# New BTN period tables (2027), written independently of ``PERIOD_TABLES_2027`` from the same
+# study: Quadros 5-5 (BTN bi-horário) and 5-6 (BTN tri-horário), printed p. 75; cross-checked with
+# the tetra-hourly Quadros 5-1 (ciclo semanal) and 5-2 (ciclo diário), printed pp. 71-72, and the
+# BTN aggregation (V = vazio normal + super vazio; F = C + P). Checked on 2026-12-07.
+_BTN_TABLES_2027: dict[tuple[TariffKind, Cycle, Season, DayType], str] = {
+    (TariffKind.BI, Cycle.DAILY, _W, DayType.ALL): "V00:00 F08:30 V22:30",
+    (TariffKind.BI, Cycle.DAILY, _S, DayType.ALL): "V00:00 F08:30 V22:30",
+    (TariffKind.BI, Cycle.WEEKLY, _W, DayType.WEEKDAY): "F00:00 V00:30 F07:30",
+    (TariffKind.BI, Cycle.WEEKLY, _S, DayType.WEEKDAY): "F00:00 V00:30 F07:30",
+    (TariffKind.BI, Cycle.WEEKLY, _W, DayType.SATURDAY): "V00:00 F17:00",
+    (TariffKind.BI, Cycle.WEEKLY, _S, DayType.SATURDAY): "V00:00 F17:00",
+    (TariffKind.BI, Cycle.WEEKLY, _W, DayType.SUNDAY): "V00:00",
+    (TariffKind.BI, Cycle.WEEKLY, _S, DayType.SUNDAY): "V00:00",
+    (TariffKind.TRI, Cycle.DAILY, _W, DayType.ALL): "V00:00 C08:30 P17:30 C21:30 V22:30",
+    (TariffKind.TRI, Cycle.DAILY, _S, DayType.ALL): "V00:00 C08:30 P17:30 C21:30 V22:30",
+    (TariffKind.TRI, Cycle.WEEKLY, _W, DayType.WEEKDAY): "C00:00 V00:30 C07:30 P17:00 C22:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _S, DayType.WEEKDAY): "C00:00 V00:30 C07:30 P19:30 C22:30",
+    (TariffKind.TRI, Cycle.WEEKLY, _W, DayType.SATURDAY): "V00:00 C17:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _S, DayType.SATURDAY): "V00:00 C17:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _W, DayType.SUNDAY): "V00:00",
+    (TariffKind.TRI, Cycle.WEEKLY, _S, DayType.SUNDAY): "V00:00",
+}
+
+
+def test_period_tables_2027_match_erse_study() -> None:
+    assert set(PERIOD_TABLES_2027) == set(_BTN_TABLES_2027)
+    for key, sched in PERIOD_TABLES_2027.items():
+        ours = " ".join(f"{_LETTER[p]}{t:%H:%M}" for t, p in sched)
+        assert ours == _BTN_TABLES_2027[key], key
+        assert all(t.minute % 15 == 0 for t, _ in sched), key
+
+
+SWITCH = date(2027, 9, 15)  # a Wednesday
+
+
+def test_new_periods_empty_date_keeps_old_tables() -> None:
+    # 2028-03-01 08:15 (Wednesday, winter): old bi daily F from 08:00, new V until 08:30
+    assert BI_D.period_at(local(2028, 3, 1, 8, 15)) is Period.FORA_VAZIO
+
+
+def test_new_periods_switch_at_local_midnight() -> None:
+    bi = Tariff(TariffKind.BI, Cycle.DAILY, new_periods_from=SWITCH)
+    assert bi.period_at(local(2027, 9, 14, 8, 15)) is Period.FORA_VAZIO  # old: F from 08:00
+    assert bi.period_at(local(2027, 9, 15, 8, 15)) is Period.VAZIO  # new: V until 08:30
+    assert bi.period_at(local(2027, 9, 14, 22, 15)) is Period.VAZIO  # old: V from 22:00
+    assert bi.period_at(local(2027, 9, 15, 22, 15)) is Period.FORA_VAZIO  # new: F until 22:30
+    # the date is compared in Lisbon time: 23:15 UTC on the 14th is 00:15 WEST on the 15th
+    bi_w = Tariff(TariffKind.BI, Cycle.WEEKLY, new_periods_from=SWITCH)
+    assert bi_w.period_at(datetime(2027, 9, 14, 23, 15, tzinfo=UTC)) is Period.FORA_VAZIO  # new
+    assert BI_W.period_at(datetime(2027, 9, 14, 23, 15, tzinfo=UTC)) is Period.VAZIO  # old
+
+
+def test_new_periods_split_across_switch() -> None:
+    # 22:00 to 02:00 local over the switch midnight, 4 kW, tri weekly (Tue -> Wed)
+    tri_w = Tariff(TariffKind.TRI, Cycle.WEEKLY, new_periods_from=SWITCH)
+    seg = EnergySegment(local(2027, 9, 14, 22), local(2027, 9, 15, 2), Decimal(4))
+    split = split_energy([seg], tri_w)
+    # old Tuesday (summer): 22:00-24:00 C (8 kWh)
+    # new Wednesday: 00:00-00:30 C (2 kWh), 00:30-02:00 V (6 kWh)
+    assert split == {Period.CHEIAS: Decimal(10), Period.VAZIO: Decimal(6)}
+
+
+def test_new_periods_dst_day_switch() -> None:
+    # Switch on 2027-10-31 (Sunday, DST ends 02:00 WEST -> 01:00 WET)
+    tri_w = Tariff(TariffKind.TRI, Cycle.WEEKLY, new_periods_from=date(2027, 10, 31))
+    assert tri_w.period_at(local(2027, 10, 29, 20)) is Period.CHEIAS  # Fri summer, old table
+    assert tri_w.period_at(local(2027, 10, 31, 20)) is Period.VAZIO  # Sunday
+    assert tri_w.period_at(local(2027, 11, 2, 17, 30)) is Period.PONTA  # Tue winter, new 17:00
+    summer = Tariff(TariffKind.TRI, Cycle.WEEKLY, new_periods_from=date(2027, 8, 1))
+    assert summer.period_at(local(2027, 10, 26, 17, 30)) is Period.CHEIAS  # summer: P 19:30
+    assert summer.period_at(local(2027, 11, 2, 17, 30)) is Period.PONTA  # winter: P 17:00
+    # the 25-hour night: Saturday 23:00 old table (V), then the new Sunday table (all V)
+    seg = EnergySegment(local(2027, 10, 30, 23), local(2027, 10, 31, 3), Decimal(1))
+    assert split_energy([seg], tri_w) == {Period.VAZIO: Decimal(5)}
+
+
+def test_new_periods_date_ignored_by_simple() -> None:
+    simple = Tariff(new_periods_from=SWITCH)
+    assert simple.period_at(local(2027, 9, 16, 19)) is Period.NORMAL
 
 
 def test_season_follows_dst_transitions() -> None:

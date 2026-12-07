@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -20,6 +20,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -29,12 +30,15 @@ from .backfill import session_hours
 from .const import (
     CONF_ADVANCED,
     CONF_CHARGING_VALUES,
+    CONF_CYCLE,
     CONF_END_AFTER_MIN,
     CONF_MERGE_GAP_MIN,
     CONF_METER_MODE,
     CONF_MIN_POWER_W,
     CONF_MIN_SESSION_KWH,
+    CONF_NEW_PERIODS_FROM,
     CONF_OTHER_PRICE,
+    CONF_PERIODS,
     CONF_PLUG_CONNECTED,
     CONF_PLUG_DISCONNECTED,
     CONF_PLUG_ENTITY,
@@ -45,6 +49,7 @@ from .const import (
     CONF_START_CONFIRM_MIN,
     CONF_STATUS_ENTITY,
     CONF_TARIFF,
+    CONF_TARIFF_KIND,
     CONF_TRACKER_ENTITY,
     CONF_USABLE_CAPACITY,
     CONF_ZONE,
@@ -58,9 +63,13 @@ from .const import (
     DEFAULT_PLUG_DISCONNECTED_VALUES,
     DEFAULT_START_CONFIRM,
     DEFAULT_USABLE_CAPACITY_KWH,
+    DOMAIN,
+    ISSUE_NEW_PERIODS,
     LOCATION_OTHER,
     LOCATION_UNKNOWN,
     METER_MANUAL,
+    NEW_PERIODS_REMIND_FROM,
+    PERIOD_PRICE,
     SUBENTRY_LOCATION,
     SUBENTRY_TARIFF,
     SUBENTRY_VEHICLE,
@@ -75,7 +84,25 @@ from .engine.detector import (
     Sample,
     SessionDetector,
 )
-from .engine.models import CostBreakdown, CostLine, Session, SessionFlag, counts, to_utc
+from .engine.models import (
+    CostBreakdown,
+    CostLine,
+    EnergySegment,
+    Session,
+    SessionFlag,
+    counts,
+    hours_between,
+    to_utc,
+)
+from .engine.tariffs import (
+    PERIODS_BY_KIND,
+    Cycle,
+    Tariff,
+    TariffKind,
+    cost_by_period,
+    split_energy,
+    split_to_dict,
+)
 from .meter import MeterLocation, priced
 from .store import EvStore, StoredSession
 
@@ -94,6 +121,21 @@ def _dec(value: Any) -> Decimal | None:
         return None if value is None else Decimal(str(value))
     except InvalidOperation:
         return None
+
+
+def period_tariff(data: Any) -> Tariff | None:
+    """Engine tariff of a bi / tri tariff subentry's data; None for a simple one."""
+    kind = TariffKind(data.get(CONF_TARIFF_KIND, TariffKind.SIMPLE))
+    if kind is TariffKind.SIMPLE:
+        return None
+    periods = data.get(CONF_PERIODS) or {}
+    switch = periods.get(CONF_NEW_PERIODS_FROM)
+    return Tariff(
+        kind,
+        Cycle(periods.get(CONF_CYCLE, Cycle.DAILY)),
+        prices={p: _dec(periods.get(PERIOD_PRICE.format(p.value))) for p in PERIODS_BY_KIND[kind]},
+        new_periods_from=date.fromisoformat(switch) if switch else None,
+    )
 
 
 def month_start(now: datetime) -> datetime:
@@ -165,16 +207,71 @@ class EvRuntime:
             return _dec(self.entry.options.get(CONF_OTHER_PRICE, DEFAULT_OTHER_PRICE))
         if (tariff := self.tariff_for(location_id)) is None:
             return None
+        if (plan := period_tariff(tariff.data)) is not None:
+            return plan.price_at(dt_util.utcnow())  # the ERSE period in force now
         if entity_id := tariff.data.get(CONF_PRICE_ENTITY):
             state = self.hass.states.get(entity_id)
             return None if state is None else _dec(state.state)
         return _dec(tariff.data.get(CONF_PRICE))
 
+    def session_price(self, session: Session, location_id: str | None) -> Decimal | None:
+        """€/kWh for a session at a location; None when unknown.
+
+        Bi / tri tariff: the session energy split by ERSE period (``tariff_split``), and the
+        average price of that split. A session without a timeline (import, manual, relocate,
+        discarded) is spread evenly from start to end. Else: ``price_for`` (no split).
+        """
+        tariff = self.tariff_for(location_id)
+        if tariff is None or (plan := period_tariff(tariff.data)) is None:
+            session.tariff_split = {}
+            return self.price_for(location_id)
+        # ponytail: the live cost splits all the segments at each read; keep a running split
+        # in the detector if long sessions get slow.
+        split = split_energy(session.segments, plan)
+        if not (kwh := sum(split.values(), Decimal(0))):
+            end = session.end or dt_util.utcnow()
+            hours = hours_between(session.start, end)
+            if hours:
+                split = split_energy(
+                    [EnergySegment(session.start, end, session.energy_kwh / hours)], plan
+                )
+            else:
+                split = {plan.period_at(session.start): session.energy_kwh}
+            kwh = sum(split.values(), Decimal(0))
+        session.tariff_split = split_to_dict(split)
+        if not kwh:
+            return plan.price_at(session.start)
+        return sum(cost_by_period(split, plan).values(), Decimal(0)) / kwh
+
+    @callback
+    def async_check_new_periods(self) -> None:
+        """Repair issue per bi / tri tariff without the new ERSE periods date, from July 2027."""
+        due = dt_util.now().date() >= NEW_PERIODS_REMIND_FROM
+        keep = set()
+        for sid, sub in self.subentries(SUBENTRY_TARIFF).items():
+            plan = period_tariff(sub.data)
+            if not due or plan is None or plan.new_periods_from is not None:
+                continue
+            keep.add(issue := f"{ISSUE_NEW_PERIODS}_{sid}")
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_NEW_PERIODS,
+                translation_placeholders={"tariff": sub.title},
+                config_entry_id=self.entry.entry_id,
+            )
+        for domain, issue_id in list(ir.async_get(self.hass).issues):
+            if domain == DOMAIN and issue_id.startswith(ISSUE_NEW_PERIODS) and issue_id not in keep:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+
     def relocate(self, rec: StoredSession, location_id: str) -> None:
         """Move a stored session; it is priced with today's price there (``price_today``)."""
         s = rec.session
         s.location_id = location_id
-        rec.price_per_kwh = self.price_for(location_id)
+        rec.price_per_kwh = self.session_price(s, location_id)
         if SessionFlag.COST_CORRECTED in s.flags:
             return  # typed cost stays
         s.cost = priced(s, rec.price_per_kwh)
@@ -410,15 +507,15 @@ class VehicleRuntime:
             return  # pending blip: never shown, nothing to keep
         session.location_id = self.location_id
         session.segments = []
-        session.cost = self.cost(session, self.runtime.price_for(self.location_id))
+        session.cost = self.cost(session, self.runtime.session_price(session, self.location_id))
         self._discarded = session
         self.location_id = None
 
     def _finish(self, session: Session) -> StoredSession:
         session.location_id = self.location_id
         hours = session_hours(session)  # from the segments, before they are dropped
+        price = self.runtime.session_price(session, self.location_id)  # split by segments too
         session.segments = []
-        price = self.runtime.price_for(self.location_id)
         session.cost = self.cost(session, price)
         tariff = self.runtime.tariff_for(self.location_id)
         if tariff is not None and tariff.data.get(CONF_PRICE_ENTITY):
@@ -446,7 +543,7 @@ class VehicleRuntime:
         session = self.detector.current_session()
         if session is not None:
             session.location_id = self.location_id
-            session.cost = self.cost(session, self.runtime.price_for(self.location_id))
+            session.cost = self.cost(session, self.runtime.session_price(session, self.location_id))
         return session
 
     def shown(self) -> Session | None:

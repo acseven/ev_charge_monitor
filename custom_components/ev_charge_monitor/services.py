@@ -459,7 +459,7 @@ async def _add_session(call: ServiceCall) -> ServiceResponse:
     )
     if session.soc_start is None or session.soc_end is None:
         session.flags.add(SessionFlag.NO_SOC)
-    price = runtime.price_for(location_id)  # Q7.8: no price history, today's price
+    price = runtime.session_price(session, location_id)  # Q7.8: no price history, today's price
     session.cost = vehicle.cost(session, price)
     if session.cost is not None:
         session.flags.add(SessionFlag.PRICE_TODAY)
