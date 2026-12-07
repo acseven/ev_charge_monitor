@@ -322,8 +322,7 @@ class VehicleRuntime:
 
     # ------------------------------------------------------------------ sessions
     def _process(self, events: list[DetectorEvent]) -> None:
-        if self.location_id == LOCATION_UNKNOWN:
-            self._retry_location()
+        resolved_late = self.location_id == LOCATION_UNKNOWN and self._retry_location()
         ended: list[StoredSession] = []
         for event in events:
             if event.kind is EventKind.STARTED:
@@ -349,8 +348,9 @@ class VehicleRuntime:
             "discarded": None if self._discarded is None else self._discarded.to_dict(),
             "alerts": self.alerts.to_dict(),
         }
-        if any(e.kind in (EventKind.STARTED, EventKind.ENDED) for e in events):
-            # B1: no debounce at start / end, so an unclean stop does not lose the session.
+        if resolved_late or any(e.kind in (EventKind.STARTED, EventKind.ENDED) for e in events):
+            # B1: no debounce at start / end / late resolve (R11: the meter-start push is out),
+            # so an unclean stop does not lose the session or send the push twice.
             self.hass.async_create_task(self._async_save(ended), eager_start=True)
         else:
             store.schedule_save()
@@ -376,15 +376,19 @@ class VehicleRuntime:
             hours = [datetime.fromisoformat(h) for rec in ended for h in rec.hours or ()]
             backfill.async_write(self.runtime, since=min(hours, default=None))
 
-    def _retry_location(self) -> None:
-        """B1: the tracker had no usable state at the start; try again while the session is open."""
+    def _retry_location(self) -> bool:
+        """B1: the tracker had no usable state at the start; try again while the session is open.
+
+        True when the location is resolved now.
+        """
         if (location := self._resolve_location()) == LOCATION_UNKNOWN:
-            return
+            return False
         self.location_id = location
         if (meter := self.runtime.meters.get(location)) and (
             session := self.detector.current_session()
         ):
             meter.on_started(session)
+        return True
 
     def _resolve_location(self) -> str:
         tracker = self.data.get(CONF_TRACKER_ENTITY)
