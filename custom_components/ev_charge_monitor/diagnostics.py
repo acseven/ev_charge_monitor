@@ -8,6 +8,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_CONTRACT,
     CONF_NOTIFY_TARGET,
     CONF_PLUG_ENTITY,
     CONF_POWER_ENTITY,
@@ -30,6 +31,7 @@ TO_REDACT = {
     CONF_ZONE,
     CONF_PRICE_ENTITY,
     CONF_NOTIFY_TARGET,
+    CONF_CONTRACT,  # financial data stays in HA
     "name",
     "title",
     "latitude",

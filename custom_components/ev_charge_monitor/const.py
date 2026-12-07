@@ -68,6 +68,16 @@ CONF_ALERT_MINUTES: Final = "alert_minutes"  # minutes before the ETA; 0: off
 CONF_CABLE_AFTER_MIN: Final = "cable_after_min"  # 0: off
 DEFAULT_ALERT_MINUTES: Final = 15
 DEFAULT_CABLE_AFTER_MIN: Final = 15
+CONF_CONTRACT: Final = "contract"  # section: km limit of a leasing / renting contract (R4)
+CONF_CONTRACT_START: Final = "contract_start"
+CONF_CONTRACT_END: Final = "contract_end"
+CONF_KM_LIMIT_KIND: Final = "km_limit_kind"  # annual / total (engine.contract.LimitKind)
+CONF_KM_LIMIT: Final = "km_limit"
+CONF_CONTRACT_START_KM: Final = "contract_start_km"
+CONF_EXCESS_PRICE: Final = "excess_price"
+CONF_UNDER_CREDIT: Final = "under_credit"
+CONF_ALERT_STEP_PCT: Final = "alert_step_pct"
+DEFAULT_ALERT_STEP_PCT: Final = 10
 
 # Location subentry data.
 CONF_ZONE: Final = "zone"

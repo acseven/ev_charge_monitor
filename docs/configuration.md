@@ -141,6 +141,45 @@ minutes), **Target reached**, **Charging stopped** (paused or ended more than 2 
 the plug still connected; needs a plug state) and **Cable still connected**. They are checked
 every minute, so one can come up to a minute late.
 
+### Km limit (leasing / renting)
+
+Optional. For a car with a km limit in its contract. It needs the **Odometer** of the savings
+section. With a contract, the vehicle gets 7 more sensors.
+
+| Field | Meaning |
+| --- | --- |
+| Contract start | The first day of the contract. |
+| Contract end | The day the contract ends (not counted). |
+| Km limit counts | **Per contract year** (from each anniversary of the start date) or **For the full contract**. |
+| Km limit | The km allowed per contract year, or for the full contract. |
+| Odometer at the contract start | The odometer value at the start date. |
+| Price per excess km | Optional. Without it, the excess cost sensor is unknown. |
+| Credit per km under the limit | Optional. Only if the contract pays back the km not used. |
+| Alert again every | Default 10 % of the limit. 0: the first alert only. |
+
+The first four fields go together: fill all of them, or none (no contract).
+
+| Sensor | Value |
+| --- | --- |
+| Contract km used | Km since the start of the period (the contract year, or the full contract). Attributes: period start and end, and `year_start_estimated`. |
+| Contract km left | Limit − km used. Negative: above the limit. |
+| Contract km forecast (90-day pace) | Km used + the km per day of the last 90 days × the days left. |
+| Contract km forecast (average pace) | Km used + the km per day since the contract start × the days left. |
+| Forecast excess km | The 90-day forecast above the limit; 0 under it. |
+| Forecast excess cost | Excess km × price per excess km. Under the limit: − km under × credit, or 0. |
+| Max km per day | The km left / the days left: the pace that keeps you on the limit. |
+
+The paces need 7 days of data. Without an odometer value 90 days ago, the 90-day pace is the
+average pace. A short last contract year has the limit prorated by days. The odometer at each
+anniversary comes from the odometer's statistics or history, and is kept; with no value at the
+anniversary, the first value after it is used and `year_start_estimated` is true. After the
+contract end, the values stay at the end of the contract.
+
+With a **Phone for alerts** (Charge ETA and alerts section), a push comes when the forecast
+excess goes above 0 km, then again at each step (default 10 % of the limit). It gives the km
+and, with a price, the cost. It is checked once per hour, and a level is sent at most once per
+period. The contract values are not in diagnostics or logs.
+
 ## Actions
 
 | Action | What it does |

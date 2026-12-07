@@ -55,6 +55,27 @@
                 "odometer_entity": "Em km."
               }
             },
+            "contract": {
+              "name": "Limite de km (leasing / renting)",
+              "description": "Opcional. Precisa do conta-quilómetros na secção de poupança. Vazio: sem limite de km.",
+              "data": {
+                "contract_start": "Início do contrato",
+                "contract_end": "Fim do contrato",
+                "km_limit_kind": "Limite de km conta",
+                "km_limit": "Limite de km",
+                "contract_start_km": "Conta-quilómetros no início do contrato",
+                "excess_price": "Preço por km em excesso",
+                "under_credit": "Crédito por km abaixo do limite",
+                "alert_step_pct": "Alertar de novo a cada"
+              },
+              "data_description": {
+                "contract_end": "O dia em que o contrato acaba (não conta).",
+                "km_limit": "Por ano de contrato, ou para o contrato todo.",
+                "excess_price": "Opcional. Sem ele, o sensor de custo do excesso fica desconhecido.",
+                "under_credit": "Opcional. Só se o contrato devolver os km não usados.",
+                "alert_step_pct": "Percentagem do limite. 0: só o primeiro alerta."
+              }
+            },
             "alerts": {
               "name": "Fim previsto e alertas",
               "description": "Opcional. Os alertas vão para um telemóvel; sem ele, só o sensor do fim previsto.",
@@ -110,6 +131,27 @@
                 "odometer_entity": "Em km."
               }
             },
+            "contract": {
+              "name": "Limite de km (leasing / renting)",
+              "description": "Opcional. Precisa do conta-quilómetros na secção de poupança. Vazio: sem limite de km.",
+              "data": {
+                "contract_start": "Início do contrato",
+                "contract_end": "Fim do contrato",
+                "km_limit_kind": "Limite de km conta",
+                "km_limit": "Limite de km",
+                "contract_start_km": "Conta-quilómetros no início do contrato",
+                "excess_price": "Preço por km em excesso",
+                "under_credit": "Crédito por km abaixo do limite",
+                "alert_step_pct": "Alertar de novo a cada"
+              },
+              "data_description": {
+                "contract_end": "O dia em que o contrato acaba (não conta).",
+                "km_limit": "Por ano de contrato, ou para o contrato todo.",
+                "excess_price": "Opcional. Sem ele, o sensor de custo do excesso fica desconhecido.",
+                "under_credit": "Opcional. Só se o contrato devolver os km não usados.",
+                "alert_step_pct": "Percentagem do limite. 0: só o primeiro alerta."
+              }
+            },
             "alerts": {
               "name": "Fim previsto e alertas",
               "description": "Opcional. Os alertas vão para um telemóvel; sem ele, só o sensor do fim previsto.",
@@ -140,7 +182,12 @@
         }
       },
       "abort": { "reconfigure_successful": "O veículo foi atualizado." },
-      "error": { "notify_target_unknown": "Escolha um telemóvel da lista (um serviço notify mobile_app)." }
+      "error": {
+        "notify_target_unknown": "Escolha um telemóvel da lista (um serviço notify mobile_app).",
+        "contract_incomplete": "Preencha o início, o fim, o limite de km e o conta-quilómetros no início, ou deixe os quatro vazios.",
+        "contract_dates": "O fim do contrato tem de ser depois do início.",
+        "contract_needs_odometer": "Um limite de km precisa do conta-quilómetros na secção de poupança."
+      }
     },
     "location": {
       "initiate_flow": { "user": "Adicionar local" },
@@ -247,6 +294,20 @@
       "charging": { "name": "A carregar" }
     },
     "sensor": {
+      "contract_km_used": {
+        "name": "Km usados no contrato",
+        "state_attributes": {
+          "period_start": { "name": "Início do período" },
+          "period_end": { "name": "Fim do período" },
+          "year_start_estimated": { "name": "Km do início do ano estimados" }
+        }
+      },
+      "contract_km_left": { "name": "Km restantes no contrato" },
+      "contract_km_forecast_90d": { "name": "Previsão de km do contrato (ritmo de 90 dias)" },
+      "contract_km_forecast_avg": { "name": "Previsão de km do contrato (ritmo médio)" },
+      "contract_excess_km": { "name": "Previsão de km em excesso" },
+      "contract_excess_cost": { "name": "Previsão de custo do excesso" },
+      "contract_max_km_day": { "name": "Máximo de km por dia" },
       "session_energy": { "name": "Energia da sessão" },
       "session_cost": { "name": "Custo da sessão" },
       "session_duration": { "name": "Duração da sessão" },
@@ -545,6 +606,7 @@
     "no_range_before_live": { "message": "Nada a importar: não resta tempo no intervalo antes da primeira sessão ao vivo ou do momento atual." }
   },
   "selector": {
+    "km_limit_kind": { "options": { "annual": "Por ano de contrato", "total": "Para o contrato todo" } },
     "meter_mode": {
       "options": { "none": "Sem contador próprio", "manual": "Contador próprio, leitura manual" }
     }
