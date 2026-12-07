@@ -15,7 +15,16 @@ from pytest_homeassistant.common import async_fire_time_changed, async_mock_serv
 
 from custom_components.ev_charge_monitor.const import DOMAIN
 
-from .conftest import LOCATION_ID, advance, charge, make_entry, set_car
+from .conftest import (
+    LOCATION_ID,
+    OFFICE,
+    TRACKER,
+    VEHICLE_ID,
+    advance,
+    charge,
+    make_entry,
+    set_car,
+)
 
 PHONE = "mobile_app_phone"  # generic test target (privacy rule)
 
@@ -263,3 +272,21 @@ async def test_notify_logs_have_no_name_and_no_error_text(
     assert all(LOCATION_ID in m for m in logs)
     title = entry.subentries[LOCATION_ID].title
     assert not any(title in m or "secret detail" in m for m in logs)
+
+
+async def test_late_resolve_saves_at_once(hass: HomeAssistant, zone, freezer, hass_storage) -> None:
+    """R11: a late location resolve is on disk before the save delay, with the start push."""
+    async_mock_service(hass, "notify", PHONE)
+    entry = await _setup(hass, zone, notify_target=PHONE)
+    set_car(hass, power=7000, status="Charging", soc=50, where=None)  # tracker unavailable
+    await advance(hass, freezer, 1)
+    key = f"{DOMAIN}.{entry.entry_id}"
+    assert hass_storage[key]["data"]["detectors"][VEHICLE_ID]["location_id"] == "unknown"
+
+    hass.states.async_set(TRACKER, "not_home", {**OFFICE, "gps_accuracy": 5})
+    set_car(hass, power=7100, status="Charging", soc=50)  # next sample; no time passes
+    await hass.async_block_till_done()
+    # An unclean stop now loses whatever the 10 s save delay still holds: read the disk copy.
+    data = hass_storage[key]["data"]
+    assert data["detectors"][VEHICLE_ID]["location_id"] == LOCATION_ID
+    assert [n["kind"] for n in data["notifications"].values()] == ["start"]
