@@ -1,6 +1,6 @@
 """Constants for EV Charge and Monitoring."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Final
 
@@ -101,9 +101,16 @@ CONF_REMIND_AFTER_H: Final = "remind_after_h"
 DEFAULT_REMIND_AFTER_H: Final = 12
 CONF_REPAIRS: Final = "repairs_issue"
 
-# Tariff subentry data (MVP: simple tariff).
-CONF_PRICE: Final = "price_per_kwh"
-CONF_PRICE_ENTITY: Final = "price_entity"
+# Tariff subentry data. No ``tariff_kind`` (saved before R35): simple.
+CONF_TARIFF_KIND: Final = "tariff_kind"  # simple / bi / tri (engine TariffKind)
+CONF_PRICE: Final = "price_per_kwh"  # simple only
+CONF_PRICE_ENTITY: Final = "price_entity"  # simple only
+CONF_PERIODS: Final = "periods"  # section: bi / tri only
+CONF_CYCLE: Final = "cycle"  # daily / weekly (engine Cycle)
+PERIOD_PRICE: Final = "price_{}"  # price_vazio, price_fora_vazio, price_cheias, price_ponta
+CONF_NEW_PERIODS_FROM: Final = "new_periods_from"  # ISO date; empty: old ERSE periods
+NEW_PERIODS_REMIND_FROM: Final = date(2027, 7, 1)  # first day a BTN meter can switch
+ISSUE_NEW_PERIODS: Final = "new_periods_date_missing"
 
 # Entry options.
 CONF_OTHER_PRICE: Final = "other_price_per_kwh"

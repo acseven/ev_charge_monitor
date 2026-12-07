@@ -33,6 +33,7 @@ from .const import (
     CONF_CONTRACT_END,
     CONF_CONTRACT_START,
     CONF_CONTRACT_START_KM,
+    CONF_CYCLE,
     CONF_DIESEL_L_100KM,
     CONF_END_AFTER_MIN,
     CONF_EXCESS_PRICE,
@@ -47,9 +48,11 @@ from .const import (
     CONF_METER_MODE,
     CONF_MIN_POWER_W,
     CONF_MIN_SESSION_KWH,
+    CONF_NEW_PERIODS_FROM,
     CONF_NOTIFY_TARGET,
     CONF_ODOMETER_ENTITY,
     CONF_OTHER_PRICE,
+    CONF_PERIODS,
     CONF_PLUG_CONNECTED,
     CONF_PLUG_DISCONNECTED,
     CONF_PLUG_ENTITY,
@@ -64,6 +67,7 @@ from .const import (
     CONF_STATUS_ENTITY,
     CONF_TARGET_SOC,
     CONF_TARIFF,
+    CONF_TARIFF_KIND,
     CONF_TIME_TO_FULL_ENTITY,
     CONF_TRACKER_ENTITY,
     CONF_UNDER_CREDIT,
@@ -90,11 +94,13 @@ from .const import (
     DOMAIN,
     METER_MANUAL,
     METER_NONE,
+    PERIOD_PRICE,
     SUBENTRY_LOCATION,
     SUBENTRY_TARIFF,
     SUBENTRY_VEHICLE,
 )
 from .engine.contract import LimitKind
+from .engine.tariffs import PERIODS_BY_KIND, Cycle, Period, TariffKind
 
 TITLE = "EV Charge and Monitoring"
 
@@ -513,21 +519,57 @@ class LocationFlow(_SubentryFlow):
 
 
 class TariffFlow(_SubentryFlow):
-    """Simple tariff: fixed price or a price entity."""
+    """Simple (fixed price or a price entity), bi- or tri-hourly (a fixed price per ERSE period)."""
+
+    def _stored(self, data: dict[str, Any]) -> dict[str, Any]:
+        """A tariff saved before R35 is simple."""
+        return {CONF_TARIFF_KIND: TariffKind.SIMPLE.value} | data
 
     def _schema(self) -> vol.Schema:
+        def select(key: str, options: list[str]) -> sel.SelectSelector:
+            return sel.SelectSelector(
+                sel.SelectSelectorConfig(options=options, translation_key=key)
+            )
+
+        prices = [PERIOD_PRICE.format(p.value) for p in Period if p is not Period.NORMAL]
         return vol.Schema(
             {
                 vol.Required(CONF_NAME): sel.TextSelector(),
+                vol.Required(CONF_TARIFF_KIND, default=TariffKind.SIMPLE.value): select(
+                    CONF_TARIFF_KIND, [k.value for k in TariffKind]
+                ),
                 vol.Optional(CONF_PRICE): _number("any", "€/kWh"),
                 vol.Optional(CONF_PRICE_ENTITY): _entity(["sensor", "input_number"]),
+                vol.Optional(CONF_PERIODS): section(
+                    vol.Schema(
+                        {
+                            vol.Required(CONF_CYCLE, default=Cycle.DAILY.value): select(
+                                CONF_CYCLE, [c.value for c in Cycle]
+                            ),
+                            **{vol.Optional(k): _number("any", "€/kWh") for k in prices},
+                            vol.Optional(CONF_NEW_PERIODS_FROM): sel.DateSelector(),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
             }
         )
 
     def _validate(self, user_input: dict[str, Any]) -> dict[str, str]:
-        if (CONF_PRICE in user_input) == (CONF_PRICE_ENTITY in user_input):
-            return {"base": "price_one_of"}
+        kind = TariffKind(user_input.get(CONF_TARIFF_KIND, TariffKind.SIMPLE))
+        simple = (CONF_PRICE in user_input, CONF_PRICE_ENTITY in user_input)
+        if kind is TariffKind.SIMPLE:
+            return {} if sum(simple) == 1 else {"base": "price_one_of"}
+        periods = user_input.get(CONF_PERIODS) or {}
+        given = {p for p in Period if periods.get(PERIOD_PRICE.format(p.value)) is not None}
+        if any(simple) or given != set(PERIODS_BY_KIND[kind]):
+            return {"base": "period_prices"}
         return {}
+
+    async def _done(self, data: dict[str, Any]) -> SubentryFlowResult:
+        if data.get(CONF_TARIFF_KIND, TariffKind.SIMPLE) == TariffKind.SIMPLE:
+            data.pop(CONF_PERIODS, None)  # the section is for bi / tri only
+        return await super()._done(data)
 
 
 class EvOptionsFlow(OptionsFlow):

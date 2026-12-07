@@ -8,7 +8,8 @@ Use these terms in code, docs, issues and UI copy. Portuguese UI terms in bracke
 | **Location** [Local] | A place where the vehicle charges: a HA zone plus a tariff. One location subentry, one device. |
 | **Other location** [Outro / público] | The implicit location `other`: a session that starts outside all configured locations. |
 | **Unknown location** [Desconhecido] | `unknown`: the tracker was missing or unavailable at session start. |
-| **Tariff** [Tarifário] | Price rules for energy at a location. MVP: simple (one price, fixed or from an entity). |
+| **Tariff** [Tarifário] | Price rules for energy at a location: simple (one price, fixed or from an entity), bi-hourly or tri-hourly (a fixed price per ERSE period, daily or weekly cycle). |
+| **New periods date** [Data dos novos períodos] | Local date when the grid operator switches the meter to the 2027 ERSE periods. Empty: the old periods. |
 | **Session** [Sessão] | One charge: from detected start to detected end, with short pauses merged (merge gap). Has energy, cost, ΔSoC, location. |
 | **Sample** | One read of the car entities (power, status, plug, SoC) at one time. Input of the detector. |
 | **Detector** | Engine state machine that turns samples into session events: started, stopped, resumed, ended, discarded. |

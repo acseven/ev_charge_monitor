@@ -390,7 +390,7 @@ def import_response(
     ):
         s.location_id = given or _location(hass, runtime, fix)
         s.segments = []
-        price = runtime.price_for(s.location_id)
+        price = runtime.session_price(s, s.location_id)  # bi / tri: spread evenly
         s.cost = vehicle.cost(s, price)
         if s.cost is not None:
             s.flags.add(SessionFlag.PRICE_TODAY)

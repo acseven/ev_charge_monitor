@@ -259,15 +259,50 @@
       "step": {
         "user": {
           "title": "Tariff",
-          "description": "Simple tariff: one price per kWh, fixed or from an entity.",
-          "data": { "name": "Name", "price_per_kwh": "Price", "price_entity": "Price entity" }
+          "description": "Simple: one price per kWh, fixed or from an entity. Bi- or tri-hourly: a fixed price per ERSE period, in the ERSE periods section.",
+          "data": { "name": "Name", "tariff_kind": "Tariff type", "price_per_kwh": "Price", "price_entity": "Price entity" },
+          "sections": {
+            "periods": {
+              "name": "ERSE periods (bi- and tri-hourly)",
+              "data": {
+                "cycle": "Cycle",
+                "price_vazio": "Vazio price",
+                "price_fora_vazio": "Fora de vazio price",
+                "price_cheias": "Cheias price",
+                "price_ponta": "Ponta price",
+                "new_periods_from": "New ERSE periods from"
+              },
+              "data_description": {
+                "new_periods_from": "The date your grid operator switches your meter to the new periods (between July and December 2027). Leave empty until they tell you."
+              }
+            }
+          }
         },
         "reconfigure": {
           "title": "Tariff",
-          "data": { "name": "Name", "price_per_kwh": "Price", "price_entity": "Price entity" }
+          "data": { "name": "Name", "tariff_kind": "Tariff type", "price_per_kwh": "Price", "price_entity": "Price entity" },
+          "sections": {
+            "periods": {
+              "name": "ERSE periods (bi- and tri-hourly)",
+              "data": {
+                "cycle": "Cycle",
+                "price_vazio": "Vazio price",
+                "price_fora_vazio": "Fora de vazio price",
+                "price_cheias": "Cheias price",
+                "price_ponta": "Ponta price",
+                "new_periods_from": "New ERSE periods from"
+              },
+              "data_description": {
+                "new_periods_from": "The date your grid operator switches your meter to the new periods (between July and December 2027). Leave empty until they tell you."
+              }
+            }
+          }
         }
       },
-      "error": { "price_one_of": "Set a fixed price or a price entity, not both." },
+      "error": {
+        "price_one_of": "Set a fixed price or a price entity, not both.",
+        "period_prices": "A bi-hourly tariff needs the Vazio and Fora de vazio prices; a tri-hourly tariff needs the Vazio, Cheias and Ponta prices. Set no other price."
+      },
       "abort": { "reconfigure_successful": "The tariff was updated." }
     }
   },
@@ -589,11 +624,17 @@
   },
   "selector": {
     "km_limit_kind": { "options": { "annual": "Per contract year", "total": "For the full contract" } },
+    "tariff_kind": { "options": { "simple": "Simple (one price)", "bi": "Bi-hourly (Vazio / Fora de vazio)", "tri": "Tri-hourly (Vazio / Cheias / Ponta)" } },
+    "cycle": { "options": { "daily": "Daily", "weekly": "Weekly" } },
     "meter_mode": {
       "options": { "none": "No own meter", "manual": "Own meter, manual reading" }
     }
   },
   "issues": {
+    "new_periods_date_missing": {
+      "title": "Set the date of the new ERSE periods for {tariff}",
+      "description": "Your grid operator switches each meter to the new ERSE periods between 1 July and 31 December 2027. When it tells you the date, set it in the tariff's configuration. Until then, sessions are priced with the old periods."
+    },
     "meter_divergent": {
       "title": "Meter and car do not agree at {location}",
       "description": "Session {session}: meter {meter} kWh, car {car} kWh ({diff} %). Fix the reading with the edit_meter_reading action, or accept it with set_session_meter."

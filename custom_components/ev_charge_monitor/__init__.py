@@ -57,9 +57,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvConfigEntry) -> None:
 
         entry.async_on_unload(async_track_time_interval(hass, _remind, REMINDER_CHECK))
 
+    runtime.async_check_new_periods()
+
     @callback
     def _new_day(now: datetime) -> None:
         runtime.async_notify()  # month totals of the location sensors restart on the 1st
+        runtime.async_check_new_periods()
 
     entry.async_on_unload(async_track_time_change(hass, _new_day, hour=0, minute=0, second=1))
 

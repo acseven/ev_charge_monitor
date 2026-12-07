@@ -15,13 +15,14 @@ from custom_components.ev_charge_monitor import backfill
 from custom_components.ev_charge_monitor.engine.meter import ReadingKind
 from custom_components.ev_charge_monitor.engine.models import SessionFlag
 
-from .conftest import LOCATION_ID
+from .conftest import LOCATION_ID, TARIFF_ID
 from .test_add_session import _month
 from .test_backfill import LOCATION_STAT, VEHICLE_STAT, _rows
 from .test_import import DAY1, PERIOD, _dry_run, _history, _setup
 from .test_match import _reading, _session
 from .test_meter import _call, _device
 from .test_meter import _setup as _meter_setup
+from .test_period_tariff import BI_DAILY
 
 H, M, D = timedelta(hours=1), timedelta(minutes=1), timedelta(days=1)
 NO_TRACKER = {k: v for k, v in PERIOD.items() if k != "tracker_entity"}
@@ -107,13 +108,23 @@ async def test_reimport_moves_stored_unknown(hass: HomeAssistant, zone, freezer,
     assert again["relocated"] == []
 
 
-@pytest.mark.parametrize("error", [OSError("disk full"), asyncio.CancelledError()])
+@pytest.mark.parametrize(
+    ("error", "tariff"),
+    [
+        (OSError("disk full"), None),
+        (asyncio.CancelledError(), None),
+        (OSError("disk full"), BI_DAILY),  # the tariff split is put back too
+    ],
+)
 async def test_reimport_move_undone_when_save_fails(
-    hass: HomeAssistant, zone, freezer, error
+    hass: HomeAssistant, zone, freezer, error, tariff
 ) -> None:
     """A write during the save saw the move; the undo puts the session and the series back."""
     _history(hass, freezer)
     entry, vehicle = await _setup(hass, freezer)
+    if tariff is not None:
+        hass.config_entries.async_update_subentry(entry, entry.subentries[TARIFF_ID], data=tariff)
+        await hass.async_block_till_done()
     runtime = entry.runtime_data
     store = runtime.store
     await _dry_run(hass, entry, vehicle, periods=_at(), dry_run=False)

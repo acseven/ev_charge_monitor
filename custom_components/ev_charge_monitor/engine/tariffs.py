@@ -8,7 +8,8 @@ through ``ExternalPeriodTimeline``.
 Period tables — source and assumptions
 --------------------------------------
 Source: ERSE, "Estudo técnico para a atualização dos períodos horários em Portugal continental"
-(PDF created 2026-08-05), https://www.erse.pt/media/nqpn01yb/estudo-técnico-atualização-dos-períodos-horários-em-pc.pdf
+(PDF created 2026-08-05),
+https://www.erse.pt/media/nqpn01yb/estudo-t%C3%A9cnico-atualiza%C3%A7%C3%A3o-dos-periodos-hor%C3%A1rios-em-pc.pdf
 - current maps: Quadro 2-7 (ciclo diário) and Quadro 2-8 (ciclo semanal), printed pp. 9-10;
 - BTN aggregation: Quadro 2-4 and p. 7 (vazio = vazio normal + super vazio; fora de vazio =
   ponta + cheias);
@@ -18,9 +19,12 @@ The older ERSE leaflet "Períodos horários na energia elétrica em Portugal" ha
 disagree with the study (tri-hourly daily winter ponta from 08:30; one "Inverno / Verão" chart for
 bi-hourly weekly Saturday); the study is used.
 
-NOT YET IN FORCE: ERSE approved new BTN bi- and tri-hourly periods (study Quadros 5-1 and 5-2,
-printed pp. 71-72). Each BTN meter switches between 2027-07-01 and 2027-12-31. These tables hold
-the current periods only.
+New periods (``PERIOD_TABLES_2027``): ERSE approved new BTN bi- and tri-hourly periods, same
+study, Quadros 5-5 (BTN bi-horário) and 5-6 (BTN tri-horário), printed p. 75, cross-checked with
+the tetra-hourly Quadros 5-1 and 5-2 (printed pp. 71-72). Checked on 2026-12-07. The grid
+operator switches each BTN meter on its own date between 2027-07-01 and 2027-12-31 and tells the
+customer (ERSE communique 2026-07-31; Q&A Q10). So the date is per tariff:
+``Tariff.new_periods_from``; the new tables apply from 00:00 local legal time on that date.
 
 Assumptions:
 - Winter/summer periods follow *legal time* (hora legal): summer = while Europe/Lisbon observes
@@ -37,7 +41,7 @@ import bisect
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from itertools import pairwise
@@ -143,6 +147,32 @@ PERIOD_TABLES: dict[tuple[TariffKind, Cycle, Season, DayType], Schedule] = {
 }
 # fmt: on
 
+# fmt: off
+PERIOD_TABLES_2027: dict[tuple[TariffKind, Cycle, Season, DayType], Schedule] = {
+    # ---- Bi-horário, ciclo diário: Vazio 22:30-08:30 all year.
+    **{(TariffKind.BI, Cycle.DAILY, s, DayType.ALL):
+        _sched(("00:00", _V), ("08:30", _FV), ("22:30", _V)) for s in Season},
+    # ---- Bi-horário, ciclo semanal (same in both seasons).
+    **{(TariffKind.BI, Cycle.WEEKLY, s, DayType.WEEKDAY):
+        _sched(("00:00", _FV), ("00:30", _V), ("07:30", _FV)) for s in Season},
+    **{(TariffKind.BI, Cycle.WEEKLY, s, DayType.SATURDAY):
+        _sched(("00:00", _V), ("17:00", _FV)) for s in Season},
+    **{(TariffKind.BI, Cycle.WEEKLY, s, DayType.SUNDAY): _ALL_VAZIO for s in Season},
+    # ---- Tri-horário, ciclo diário (same in both seasons).
+    **{(TariffKind.TRI, Cycle.DAILY, s, DayType.ALL):
+        _sched(("00:00", _V), ("08:30", _C), ("17:30", _P), ("21:30", _C), ("22:30", _V))
+        for s in Season},
+    # ---- Tri-horário, ciclo semanal: only the weekday Ponta differs by season.
+    (TariffKind.TRI, Cycle.WEEKLY, Season.WINTER, DayType.WEEKDAY):
+        _sched(("00:00", _C), ("00:30", _V), ("07:30", _C), ("17:00", _P), ("22:00", _C)),
+    (TariffKind.TRI, Cycle.WEEKLY, Season.SUMMER, DayType.WEEKDAY):
+        _sched(("00:00", _C), ("00:30", _V), ("07:30", _C), ("19:30", _P), ("22:30", _C)),
+    **{(TariffKind.TRI, Cycle.WEEKLY, s, DayType.SATURDAY):
+        _sched(("00:00", _V), ("17:00", _C)) for s in Season},
+    **{(TariffKind.TRI, Cycle.WEEKLY, s, DayType.SUNDAY): _ALL_VAZIO for s in Season},
+}
+# fmt: on
+
 PERIODS_BY_KIND: dict[TariffKind, tuple[Period, ...]] = {
     TariffKind.SIMPLE: (Period.NORMAL,),
     TariffKind.BI: (Period.VAZIO, Period.FORA_VAZIO),
@@ -218,6 +248,7 @@ class Tariff:
     cycle: Cycle = Cycle.DAILY
     prices: Mapping[Period, Decimal] = field(default_factory=dict)
     timezone: str = "Europe/Lisbon"
+    new_periods_from: date | None = None  # local date of the switch to PERIOD_TABLES_2027
 
     def __post_init__(self) -> None:
         """Validate that prices match the tariff's periods."""
@@ -238,7 +269,9 @@ class Tariff:
             return Period.NORMAL
         local = dt.astimezone(ZoneInfo(self.timezone))
         key = (self.kind, self.cycle, season_at(local), day_type(local, self.cycle))
-        return _lookup(PERIOD_TABLES[key], local.time().replace(tzinfo=None))
+        new = self.new_periods_from is not None and local.date() >= self.new_periods_from
+        tables = PERIOD_TABLES_2027 if new else PERIOD_TABLES
+        return _lookup(tables[key], local.time().replace(tzinfo=None))
 
     def price(self, period: Period) -> Decimal:
         """Price for a period (KeyError if not configured)."""

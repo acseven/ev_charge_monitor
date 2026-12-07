@@ -418,6 +418,12 @@ ADD_SESSION_SCHEMA = vol.Schema(
 )
 
 
+def _priced(rec: StoredSession) -> tuple:
+    """What ``relocate`` changes (the flags apart)."""
+    s = rec.session
+    return s.location_id, rec.price_per_kwh, s.cost, s.tariff_split
+
+
 def _manual_location(runtime: EvRuntime, location: str | None) -> str:
     """Location device / name / id, ``other`` / ``unknown``, or a zone of today (Q7.4)."""
     if not location:
@@ -459,7 +465,7 @@ async def _add_session(call: ServiceCall) -> ServiceResponse:
     )
     if session.soc_start is None or session.soc_end is None:
         session.flags.add(SessionFlag.NO_SOC)
-    price = runtime.price_for(location_id)  # Q7.8: no price history, today's price
+    price = runtime.session_price(session, location_id)  # Q7.8: no price history, today's price
     session.cost = vehicle.cost(session, price)
     if session.cost is not None:
         session.flags.add(SessionFlag.PRICE_TODAY)
@@ -588,10 +594,10 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
         moved = [runtime.store.session(sid) for sid in moves]
         undo = []  # (record, values before, values set here, price_today added here)
         for rec in moved:  # stored at "unknown", in a period with a location: moved now
-            old = rec.session.location_id, rec.price_per_kwh, rec.session.cost
+            old = _priced(rec)
             had = SessionFlag.PRICE_TODAY in rec.session.flags
             runtime.relocate(rec, moves[rec.session.session_id])
-            new_values = rec.session.location_id, rec.price_per_kwh, rec.session.cost
+            new_values = _priced(rec)
             added = not had and SessionFlag.PRICE_TODAY in rec.session.flags
             undo.append((rec, old, new_values, added))
         for rec in existing:  # stored before the check existed: flagged now
@@ -610,9 +616,10 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
             for rec in existing:
                 rec.session.flags.discard(SessionFlag.IMPLAUSIBLE)
             for rec, old, set_here, added_flag in undo:  # only what this call changed
-                if (rec.session.location_id, rec.price_per_kwh, rec.session.cost) != set_here:
+                if _priced(rec) != set_here:
                     continue  # changed during the save: kept, with the price it has
-                rec.session.location_id, rec.price_per_kwh, rec.session.cost = old
+                s = rec.session
+                s.location_id, rec.price_per_kwh, s.cost, s.tariff_split = old
                 if added_flag:
                     rec.session.flags.discard(SessionFlag.PRICE_TODAY)
             # A write during the save (a live session ended) saw the change: rebuild without it.

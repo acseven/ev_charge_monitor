@@ -269,15 +269,50 @@
       "step": {
         "user": {
           "title": "Tarifário",
-          "description": "Tarifário simples: um preço por kWh, fixo ou de uma entidade.",
-          "data": { "name": "Nome", "price_per_kwh": "Preço", "price_entity": "Entidade de preço" }
+          "description": "Simples: um preço por kWh, fixo ou de uma entidade. Bi ou tri-horário: um preço fixo por período ERSE, na secção Períodos ERSE.",
+          "data": { "name": "Nome", "tariff_kind": "Tipo de tarifário", "price_per_kwh": "Preço", "price_entity": "Entidade de preço" },
+          "sections": {
+            "periods": {
+              "name": "Períodos ERSE (bi e tri-horário)",
+              "data": {
+                "cycle": "Ciclo",
+                "price_vazio": "Preço Vazio",
+                "price_fora_vazio": "Preço Fora de vazio",
+                "price_cheias": "Preço Cheias",
+                "price_ponta": "Preço Ponta",
+                "new_periods_from": "Novos períodos ERSE a partir de"
+              },
+              "data_description": {
+                "new_periods_from": "A data em que o operador de rede muda o seu contador para os novos períodos (entre julho e dezembro de 2027). Deixe vazio até o operador a comunicar."
+              }
+            }
+          }
         },
         "reconfigure": {
           "title": "Tarifário",
-          "data": { "name": "Nome", "price_per_kwh": "Preço", "price_entity": "Entidade de preço" }
+          "data": { "name": "Nome", "tariff_kind": "Tipo de tarifário", "price_per_kwh": "Preço", "price_entity": "Entidade de preço" },
+          "sections": {
+            "periods": {
+              "name": "Períodos ERSE (bi e tri-horário)",
+              "data": {
+                "cycle": "Ciclo",
+                "price_vazio": "Preço Vazio",
+                "price_fora_vazio": "Preço Fora de vazio",
+                "price_cheias": "Preço Cheias",
+                "price_ponta": "Preço Ponta",
+                "new_periods_from": "Novos períodos ERSE a partir de"
+              },
+              "data_description": {
+                "new_periods_from": "A data em que o operador de rede muda o seu contador para os novos períodos (entre julho e dezembro de 2027). Deixe vazio até o operador a comunicar."
+              }
+            }
+          }
         }
       },
-      "error": { "price_one_of": "Defina um preço fixo ou uma entidade de preço, não ambos." },
+      "error": {
+        "price_one_of": "Defina um preço fixo ou uma entidade de preço, não ambos.",
+        "period_prices": "Um tarifário bi-horário precisa dos preços Vazio e Fora de vazio; um tri-horário precisa dos preços Vazio, Cheias e Ponta. Não defina outros preços."
+      },
       "abort": { "reconfigure_successful": "O tarifário foi atualizado." }
     }
   },
@@ -607,11 +642,17 @@
   },
   "selector": {
     "km_limit_kind": { "options": { "annual": "Por ano de contrato", "total": "Para o contrato todo" } },
+    "tariff_kind": { "options": { "simple": "Simples (um preço)", "bi": "Bi-horário (Vazio / Fora de vazio)", "tri": "Tri-horário (Vazio / Cheias / Ponta)" } },
+    "cycle": { "options": { "daily": "Diário", "weekly": "Semanal" } },
     "meter_mode": {
       "options": { "none": "Sem contador próprio", "manual": "Contador próprio, leitura manual" }
     }
   },
   "issues": {
+    "new_periods_date_missing": {
+      "title": "Defina a data dos novos períodos ERSE para {tariff}",
+      "description": "O operador de rede muda cada contador para os novos períodos ERSE entre 1 de julho e 31 de dezembro de 2027. Quando ele comunicar a data, defina-a na configuração do tarifário. Até lá, as sessões são calculadas com os períodos antigos."
+    },
     "meter_divergent": {
       "title": "Contador e carro não coincidem em {location}",
       "description": "Sessão {session}: contador {meter} kWh, carro {car} kWh ({diff} %). Corrija a leitura com a ação edit_meter_reading, ou aceite com set_session_meter."
