@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from decimal import Decimal
 
@@ -103,6 +104,27 @@ async def test_oldest_session_deleted(hass: HomeAssistant, zone, freezer) -> Non
     rows = await _rows(hass, STAT)
     assert [r[0] for r in rows] == [NOW - 2 * H, NOW - H]
     assert [r[2] for r in rows] == pytest.approx([-3.2, -3.2])
+
+
+async def test_writes_do_not_overlap(hass: HomeAssistant, zone, freezer, monkeypatch) -> None:
+    """Two writes at once: a stale one would finish last and bring back deleted rows."""
+    await _setup(hass, freezer, **FIXED)
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    real, running, peak = savings._values, 0, 0
+
+    async def spy(*args, **kwargs):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        try:
+            await asyncio.sleep(0)  # a real read waits for the recorder: let the other write in
+            return await real(*args, **kwargs)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(savings, "_values", spy)
+    await asyncio.gather(*(savings.async_write(entry.runtime_data) for _ in range(2)))
+    assert peak == 1
 
 
 async def test_kept_values_when_history_is_gone(hass: HomeAssistant, zone, freezer, monkeypatch):

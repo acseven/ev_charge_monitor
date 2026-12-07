@@ -120,6 +120,7 @@ class EvRuntime:
         }
         self._listeners: list[Callable[[], None]] = []
         self.import_lock = asyncio.Lock()  # one import at a time (plan 02, section 2.6)
+        self.savings_lock = asyncio.Lock()  # one savings write at a time: a stale one must not win
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:

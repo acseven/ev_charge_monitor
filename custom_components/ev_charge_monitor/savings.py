@@ -104,6 +104,16 @@ def hourly_savings(
 
 
 async def async_write(runtime: EvRuntime) -> None:
+    """Rewrite the savings statistics, one write at a time (see ``_write``).
+
+    Each write reads the cost hours, then awaits the sources. A write that began before a
+    session was deleted would finish after the newer one and bring back the old rows.
+    """
+    async with runtime.savings_lock:
+        await _write(runtime)
+
+
+async def _write(runtime: EvRuntime) -> None:
     """Rewrite the savings statistic of every vehicle; clear it where the settings are gone.
 
     The odometer and price values used are kept in the Store: an hour whose source data is
