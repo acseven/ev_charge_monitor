@@ -28,7 +28,9 @@ def test_syntax(path: Path) -> None:
 
 @needs_node
 def test_node_suite() -> None:
-    result = _node("--test", "tests/js")
+    files = sorted(str(p) for p in (ROOT / "tests" / "js").glob("*.test.mjs"))
+    assert files
+    result = _node("--test", *files)  # files, not the folder: Node 24 takes a folder as one module
     assert result.returncode == 0, result.stdout + result.stderr
 
 
