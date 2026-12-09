@@ -152,6 +152,11 @@ Meter locations have more actions (add, edit, delete, match and export readings)
 
 ## Release notes
 
+### v0.2.1
+
+- Fixed: the Home Assistant warning "Detected blocking call to scandir inside the event loop" at
+  start. The card and panel files are now listed outside the event loop.
+
 ### v0.2.0
 
 - New: the Lovelace card, the side panel, the `get_monthly_totals` action and new sensor
