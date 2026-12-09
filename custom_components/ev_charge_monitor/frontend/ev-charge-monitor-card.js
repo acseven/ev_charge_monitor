@@ -24,6 +24,7 @@ import {
   stateOf,
   t,
   time,
+  totalsRequest,
   unitText,
   vehicleDevices,
 } from "./shared.js";
@@ -91,9 +92,7 @@ class EvChargeMonitorCard extends HTMLElement {
     const v = this._vehicle;
     if (!v) return;
     try {
-      const res = await this._hass.callService(
-        DOMAIN, "get_monthly_totals", { config_entry_id: v.entry, vehicle: v.device.id, months: 12 }, undefined, false, true,
-      );
+      const res = await this._hass.callService(DOMAIN, "get_monthly_totals", totalsRequest(v), undefined, false, true);
       this._totals = res?.response ?? null;
       this._error = null;
     } catch (err) {

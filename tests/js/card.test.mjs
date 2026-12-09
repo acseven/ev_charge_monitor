@@ -15,6 +15,7 @@ import {
   num,
   refresher,
   shortDateTime,
+  totalsRequest,
   unitPrice,
   unitText,
   vehicleDevices,
@@ -114,7 +115,7 @@ test("month model: totals from the sensors, rows from N2, average, running row",
   const labels = STRINGS.pt;
   const last = fakeHass({ mode: "last", now: NOW });
   const ents = findVehicle(last, { vehicle: "dev_car" }).ents;
-  const m = monthModel(last, ents, monthlyTotals(NOW), locationMap(last, ENTRY), labels, NOW);
+  const m = monthModel(last, ents, monthlyTotals(NOW, false, "dev_car"), locationMap(last, ENTRY), labels, NOW);
   assert.equal(m.month, "2026-12");
   assert.equal(m.kwh, 132.4);
   assert.equal(m.avg, 0.161);
@@ -128,14 +129,14 @@ test("month model: totals from the sensors, rows from N2, average, running row",
 
   // Running: the session is a row until it ends, so the rows still add up to the sensor.
   const run = fakeHass({ mode: "running", now: NOW });
-  const r = monthModel(run, ents, monthlyTotals(NOW), locationMap(run, ENTRY), labels, NOW);
+  const r = monthModel(run, ents, monthlyTotals(NOW, false, "dev_car"), locationMap(run, ENTRY), labels, NOW);
   assert.equal(r.rows.at(-1).name, labels.running);
   assert.equal(Math.round(r.rows.reduce((a, x) => a + x.kwh, 0) * 1000) / 1000, r.kwh);
   assert.equal(r.avg, unitPrice(22.49, 139.82));
 
   // A running session that started last month does not count in this month (as the sensors).
   run.states[ents.session_energy].attributes.last_reset = new Date(2026, 10, 30, 23).toISOString();
-  assert.equal(monthModel(run, ents, monthlyTotals(NOW), {}, labels, NOW).rows.at(-1).name, labels.other);
+  assert.equal(monthModel(run, ents, monthlyTotals(NOW, false, "dev_car"), {}, labels, NOW).rows.at(-1).name, labels.other);
 
   // Empty: no rows, zero totals, no average.
   const empty = fakeHass({ mode: "empty", now: NOW });
@@ -143,6 +144,23 @@ test("month model: totals from the sensors, rows from N2, average, running row",
   assert.deepEqual([e.rows, e.kwh, e.avg], [[], 0, null]);
   // Not loaded yet: no rows, no month.
   assert.equal(monthModel(empty, ents, undefined, {}, labels, NOW).month, undefined);
+});
+
+test("per vehicle (Q10): each card asks for its vehicle and shows only its own rows", async () => {
+  const hass = fakeHass({ mode: "last", now: NOW });
+  const out = {};
+  for (const id of ["dev_car", "dev_van"]) {
+    const v = findVehicle(hass, { vehicle: id });
+    assert.deepEqual(totalsRequest(v), { config_entry_id: ENTRY, vehicle: id, months: 12 });
+    const { response } = await hass.callService("ev_charge_monitor", "get_monthly_totals", totalsRequest(v), undefined, false, true);
+    out[id] = monthModel(hass, v.ents, response, locationMap(hass, ENTRY), STRINGS.en, NOW);
+  }
+  assert.deepEqual(hass.calls.map((c) => c.data.vehicle), ["dev_car", "dev_van"]);
+  assert.deepEqual(out.dev_car.rows.map((r) => [r.id, r.kwh]), [[LOC_HOME, 98.1], [LOC_OFFICE, 12.0], ["other", 22.3]]);
+  assert.deepEqual(out.dev_van.rows.map((r) => [r.id, r.kwh]), [[LOC_HOME, 25.0], [LOC_OFFICE, 31.4]]);
+  // Each vehicle's rows add up to its own month sensor.
+  for (const m of Object.values(out)) assert.equal(Math.round(m.rows.reduce((a, r) => a + r.kwh, 0) * 1000) / 1000, m.kwh);
+  assert.notEqual(out.dev_car.kwh, out.dev_van.kwh);
 });
 
 test("refresh: fetch on a Session event, and once more after 5 s", () => {

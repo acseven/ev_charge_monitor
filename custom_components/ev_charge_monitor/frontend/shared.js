@@ -131,6 +131,11 @@ export function locationMap(hass, entry) {
 
 // ------------------------------------------------------------------ data
 
+/** get_monthly_totals data of a card: always filtered to its vehicle (Q10). */
+export function totalsRequest(vehicle) {
+  return { config_entry_id: vehicle.entry, vehicle: vehicle.device.id, months: 12 };
+}
+
 /** A usable state object, or null when missing, unknown or unavailable. */
 export function stateOf(hass, id) {
   const s = id && hass?.states?.[id];

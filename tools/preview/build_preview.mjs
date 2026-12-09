@@ -61,9 +61,9 @@ customElements.define("ha-card", class extends HTMLElement {
   }
 });
 await import("${urls["ev-charge-monitor-card.js"]}");
-// Two vehicles: the running session (if any) is on the car; the van shows its last session.
+// Two vehicles of one entry (Q10: one card per vehicle). Only the car runs a session.
+const hass = fakeHass({ mode, language });
 for (const vehicle of ["dev_car", "dev_van"]) {
-  const hass = fakeHass({ mode: vehicle === "dev_van" && mode === "running" ? "last" : mode, language });
   const card = document.createElement("ev-charge-monitor-card");
   card.setConfig({ type: "custom:ev-charge-monitor-card", vehicle });
   document.getElementById("grid").append(card);
