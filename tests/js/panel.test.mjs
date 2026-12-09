@@ -281,3 +281,9 @@ test("vehicle filter: by the vehicle name of the row", () => {
   assert.equal(f("Car").length, ROWS.length - 2);
   assert.equal(f("").length, ROWS.length);
 });
+
+test("export: a backslash is escaped first, so a\\|b stays one cell", () => {
+  const row = { ...byId.s_car_3, location_id: "x", location: "a\\|b" };
+  const md = toMarkdown(exportTable(fakeHass({ now: NOW, language: "en" }), [row]));
+  assert.ok(md.includes("a\\\\\\|b"));
+});

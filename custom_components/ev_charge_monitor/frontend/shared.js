@@ -435,7 +435,7 @@ export function exportTable(hass, rows) {
 const clean = (v) => String(v).replace(/[\t\r\n]+/g, " ");
 export const toTsv = ({ head, body }) => [head, ...body].map((r) => r.map(clean).join("\t")).join("\n") + "\n";
 export const toMarkdown = ({ head, body }) => {
-  const line = (r) => `| ${r.map((c) => clean(c).replace(/\|/g, "\\|")).join(" | ")} |`;
+  const line = (r) => `| ${r.map((c) => clean(c).replace(/\\/g, "\\\\").replace(/\|/g, "\\|")).join(" | ")} |`;
   return [line(head), `| ${head.map(() => "---").join(" | ")} |`, ...body.map(line)].join("\n") + "\n";
 };
 /** CSV: ";" when the decimal sign is a comma (a spreadsheet of that language opens it), else ",". */
