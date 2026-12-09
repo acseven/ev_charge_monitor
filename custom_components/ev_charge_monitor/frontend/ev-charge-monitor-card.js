@@ -1,16 +1,22 @@
-// Lovelace card (plan v0.3, S4 and S5): header, Month and Sessions tabs. Chart and Contract come in S6.
+// Lovelace card (plan v0.3, S4 to S6): header, tabs Month, Sessions, Chart and Contract, and the editor.
 // Loaded on every page: define the element only, no work at import.
 //
 //   type: custom:ev-charge-monitor-card
 //   vehicle: <vehicle device id>   # required; getStubConfig fills it
 //   entry: <config entry id>       # optional; default: the entry of the vehicle device
+//   tab: month | sessions | chart | contract   # optional; the tab shown first (default: month)
 //
 // Data text goes in with textContent only (no innerHTML with data).
 import {
+  CHART,
   DOMAIN,
   SessionDialog,
+  chartModel,
+  chartText,
+  contractModel,
   deviceEntities,
   deviceName,
+  entitySuggestion,
   findVehicle,
   h,
   headerSession,
@@ -28,6 +34,7 @@ import {
   shortDate,
   shortDateTime,
   statusKeys,
+  svg,
   t,
   time,
   totalsRequest,
@@ -41,12 +48,21 @@ class EvChargeMonitorCard extends HTMLElement {
     return { vehicle: vehicleDevices(hass)[0]?.id ?? "" };
   }
 
+  static getConfigElement() {
+    return document.createElement("ev-charge-monitor-card-editor");
+  }
+
+  // The card picker offers this card for an entity of this integration (Q8).
+  static getEntitySuggestion(hass, entityIds) {
+    return entitySuggestion(hass, entityIds);
+  }
+
   setConfig(config) {
     if (!config?.vehicle) throw new Error("vehicle: a vehicle device id is required");
+    if (this._tab === undefined || config.tab !== this._config?.tab) this._tab = config.tab ?? "month";
     this._config = config;
     this._totals = undefined; // undefined: loading; null: error
     this._sessions = undefined; // get_sessions response, same states
-    this._tab ??= "month";
     this._refresh?.stop();
     this._refresh = refresher(() => this._fetch());
     this._sig = null;
@@ -109,7 +125,7 @@ class EvChargeMonitorCard extends HTMLElement {
     const card = h("ha-card", {}, h("div", { class: "title" }, this._config.title || deviceName(v?.device) || "EV"));
     if (!v) card.append(h("p", { class: "err" }, t(this._hass, "not_found")));
     else {
-      const panel = this._tab === "sessions" ? this._sessionList() : this._month();
+      const panel = { sessions: () => this._sessionList(), chart: () => this._chart(), contract: () => this._contract() }[this._active()]?.() ?? this._month();
       card.append(this._header(), this._tabs(), h("div", { role: "tabpanel", id: "panel" }, panel));
     }
     this.shadowRoot.querySelector("ha-card")?.remove();
@@ -130,12 +146,61 @@ class EvChargeMonitorCard extends HTMLElement {
       big, h("div", { class: "muted" }, line.filter(Boolean).join(" · ")));
   }
 
+  // The Contract tab shows only for a vehicle with a contract sensor; a saved "contract" tab falls back to Month.
+  _tabKeys() {
+    return ["month", "sessions", "chart", ...(this._vehicle.ents.contract_km_used ? ["contract"] : [])];
+  }
+
+  _active() {
+    return this._tabKeys().includes(this._tab) ? this._tab : "month";
+  }
+
   _tabs() {
     const tab = (key) => h("button", {
-      role: "tab", "aria-selected": String(this._tab === key), "aria-controls": "panel",
+      role: "tab", "aria-selected": String(this._active() === key), "aria-controls": "panel",
       onclick: () => { this._tab = key; this._render(); },
     }, t(this._hass, key));
-    return h("div", { class: "tabs", role: "tablist" }, tab("month"), tab("sessions"));
+    return h("div", { class: "tabs", role: "tablist" }, this._tabKeys().map(tab));
+  }
+
+  _chart() {
+    const hass = this._hass, l = locale(hass);
+    if (this._totals === undefined) return h("p", { class: "muted" }, t(hass, "loading"));
+    if (this._totals === null) return h("p", { class: "err" }, `${t(hass, "error")}: ${this._error ?? ""}`);
+    const m = chartModel(this._totals, locationMap(hass, this._vehicle.entry), STRINGS[lang(hass)], l);
+    if (m.empty) return h("p", { class: "muted empty" }, t(hass, "no_chart_data"));
+    const title = t(hass, "chart_title");
+    const bars = m.bars.flatMap((b) => [
+      ...b.segments.map((g) => svg("rect", { x: b.x, y: g.y, width: b.width, height: g.height, fill: g.color },
+        svg("title", {}, `${monthName(b.month, l)} · ${g.name}: ${num(g.kwh, 1, l)} kWh`))),
+      svg("text", { x: b.x + b.width / 2, y: CHART.height + 11, "text-anchor": "middle" }, b.label),
+    ]);
+    const chart = svg("svg", { viewBox: `0 0 ${CHART.width} ${CHART.height + CHART.bottom}`, role: "img", "aria-label": chartText(m, title, l) },
+      svg("title", {}, title), svg("text", { x: 0, y: 8 }, `${num(m.max, 0, l)} kWh`),
+      svg("line", { x1: CHART.left, x2: CHART.width, y1: CHART.height, y2: CHART.height, class: "axis" }), bars);
+    return [chart, h("div", { class: "legend" }, m.legend.map((g) => h("span", {}, h("i", { style: { background: g.color } }), g.name)))];
+  }
+
+  _contract() {
+    const hass = this._hass, l = locale(hass), cur = hass.config?.currency;
+    const c = contractModel(hass, this._vehicle.ents);
+    const tile = (label, value, cls) => h("div", { class: cls ? `tile ${cls}` : "tile" }, h("span", {}, label), h("b", {}, value));
+    const km = (v) => num(v, 0, l);
+    return [
+      h("div", { class: "row" },
+        h("span", { class: "grow" }, `${t(hass, "km_used")} `, h("b", {}, km(c.used)), ` / ${km(c.limit)} km (${t(hass, "km_limit")})`),
+        c.expected === null ? null : h("span", { class: "muted nw" }, `▲ ${t(hass, "expected_today")} ${km(c.expected)}`)),
+      h("div", { class: "bar big" },
+        h("div", { style: { width: `${c.pct}%` }, class: c.excess > 0 ? "over" : "" }),
+        c.elapsed === null ? null : h("em", { style: { left: `${c.elapsed * 100}%` } })),
+      h("div", { class: "tiles" },
+        tile(t(hass, "km_left"), km(c.left)),
+        tile(t(hass, "forecast_90d"), km(c.forecast90)),
+        tile(t(hass, "forecast_avg"), km(c.forecastAvg)),
+        tile(t(hass, "excess_km"), km(c.excess), c.excess > 0 ? "warn" : ""),
+        tile(t(hass, "excess_cost"), money(c.excessCost, cur, l)),
+        tile(t(hass, "max_km_day"), km(c.maxPerDay))),
+    ];
   }
 
   _sessionList() {
@@ -194,6 +259,53 @@ class EvChargeMonitorCard extends HTMLElement {
   }
 }
 
+// The visual editor: the vehicle and the tab shown first. HA shows it in the card dialog.
+class EvChargeMonitorCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _change(name, value) {
+    const config = { ...this._config, [name]: value };
+    if (name === "vehicle") delete config.entry; // the entry of the old vehicle does not fit the new one
+    if (name === "tab" && value === "month") delete config.tab; // month is the default
+    this._config = config;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  _render() {
+    if (!this._hass || !this._config) return;
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" }).append(h("style", {}, EDITOR_CSS));
+    const hass = this._hass;
+    const select = (name, label, options, current) =>
+      h("label", {}, label, h("select", { name, onchange: (e) => this._change(name, e.target.value) },
+        options.map(([value, text]) => h("option", { value, selected: value === current }, text))));
+    const vehicles = vehicleDevices(hass).map((d) => [d.id, deviceName(d)]);
+    // hass changes on every state change in HA: rebuild the form only when its content changes (an open list stays open).
+    const sig = JSON.stringify([locale(hass), vehicles, this._config]);
+    if (sig === this._sig) return;
+    this._sig = sig;
+    const known = vehicles.some(([id]) => id === this._config.vehicle);
+    this.shadowRoot.querySelector("form")?.remove();
+    this.shadowRoot.append(h("form", {},
+      select("vehicle", t(hass, "vehicle"), known ? vehicles : [["", "–"], ...vehicles], known ? this._config.vehicle : ""),
+      select("tab", t(hass, "first_tab"), ["month", "sessions", "chart", "contract"].map((k) => [k, t(hass, k)]), this._config.tab ?? "month")));
+  }
+}
+
+const EDITOR_CSS = `
+form{display:grid;gap:12px;font-size:14px;color:var(--primary-text-color)}
+label{display:grid;gap:4px;font-size:12px;color:var(--secondary-text-color)}
+select{font:inherit;font-size:15px;padding:8px;border:1px solid var(--divider-color,#ccc);border-radius:6px;background:var(--card-background-color,#fff);color:var(--primary-text-color)}
+select:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
+`;
+
 const CSS = `
 :host{display:block}
 ha-card{display:block;padding:12px 16px 16px;font-size:14px;line-height:1.4}
@@ -228,15 +340,24 @@ ha-card{display:block;padding:12px 16px 16px;font-size:14px;line-height:1.4}
 .where i{width:10px;height:10px;border-radius:2px;flex:none}
 .icons{display:flex;gap:4px;color:var(--secondary-text-color,#727272);--mdc-icon-size:16px;min-height:4px}
 .num{text-align:right;white-space:nowrap}.num small{font-size:12px;color:var(--secondary-text-color,#727272)}
+.tile.warn b{color:var(--error-color,#d93f2f)}
+.bar.big{height:10px;overflow:visible;margin:4px 0 10px;position:relative}
+.bar.big div{background:var(--primary-color,#03a9f4);border-radius:5px}.bar.big div.over{background:var(--error-color,#d93f2f)}
+.bar em{position:absolute;top:-3px;width:2px;height:16px;background:var(--primary-text-color,#212121)}
+svg{width:100%;height:auto;display:block}svg text{font-size:8px;fill:var(--secondary-text-color,#727272)}
+svg .axis{stroke:var(--divider-color,#e0e0e0);stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:4px}.legend span{display:flex;gap:4px;align-items:center}
+.legend i{width:10px;height:10px;border-radius:2px;display:inline-block;flex:none}
 .num.unit{font-size:12px;width:84px;flex:none;color:var(--secondary-text-color,#727272)}
 `;
 
 if (!customElements.get("ev-charge-monitor-card")) {
   customElements.define("ev-charge-monitor-card", EvChargeMonitorCard);
+  customElements.define("ev-charge-monitor-card-editor", EvChargeMonitorCardEditor);
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "ev-charge-monitor-card",
     name: "EV Charge Monitor",
-    description: "Current or last session, the totals of the month per location, and the sessions.",
+    description: "Current or last session, then tabs: month, sessions, monthly chart and contract.",
   });
 }
