@@ -1,4 +1,4 @@
-// Lovelace card (plan v0.3, S4): header and Month tab. Sessions, Chart and Contract come in S5 and S6.
+// Lovelace card (plan v0.3, S4 and S5): header, Month and Sessions tabs. Chart and Contract come in S6.
 // Loaded on every page: define the element only, no work at import.
 //
 //   type: custom:ev-charge-monitor-card
@@ -8,20 +8,26 @@
 // Data text goes in with textContent only (no innerHTML with data).
 import {
   DOMAIN,
+  SessionDialog,
   deviceEntities,
   deviceName,
   findVehicle,
+  h,
   headerSession,
+  icon,
   lang,
   locale,
   locationMap,
+  locationOf,
   money,
   monthModel,
   monthName,
   num,
   refresher,
+  sessionsRequest,
+  shortDate,
   shortDateTime,
-  stateOf,
+  statusKeys,
   t,
   time,
   totalsRequest,
@@ -29,17 +35,6 @@ import {
   vehicleDevices,
 } from "./shared.js";
 import { STRINGS } from "./strings.js";
-
-/** Element with attributes and children (strings become text nodes). */
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "style") Object.assign(el.style, v);
-    else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
-  }
-  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
-  return el;
-}
 
 class EvChargeMonitorCard extends HTMLElement {
   static getStubConfig(hass) {
@@ -50,6 +45,8 @@ class EvChargeMonitorCard extends HTMLElement {
     if (!config?.vehicle) throw new Error("vehicle: a vehicle device id is required");
     this._config = config;
     this._totals = undefined; // undefined: loading; null: error
+    this._sessions = undefined; // get_sessions response, same states
+    this._tab ??= "month";
     this._refresh?.stop();
     this._refresh = refresher(() => this._fetch());
     this._sig = null;
@@ -91,14 +88,16 @@ class EvChargeMonitorCard extends HTMLElement {
   async _fetch() {
     const v = this._vehicle;
     if (!v) return;
-    try {
-      const res = await this._hass.callService(DOMAIN, "get_monthly_totals", totalsRequest(v), undefined, false, true);
-      this._totals = res?.response ?? null;
-      this._error = null;
-    } catch (err) {
-      this._totals = null;
-      this._error = err?.message || String(err);
-    }
+    const call = async (service, data) =>
+      (await this._hass.callService(DOMAIN, service, data, undefined, false, true))?.response ?? null;
+    const [totals, sessions] = await Promise.allSettled([
+      call("get_monthly_totals", totalsRequest(v)),
+      call("get_sessions", sessionsRequest(v)),
+    ]);
+    this._totals = totals.value ?? null;
+    this._error = totals.reason?.message ?? (totals.reason && String(totals.reason));
+    this._sessions = sessions.value ?? null;
+    this._sessionsError = sessions.reason?.message ?? (sessions.reason && String(sessions.reason));
     this._render();
   }
 
@@ -109,7 +108,10 @@ class EvChargeMonitorCard extends HTMLElement {
     const v = this._vehicle;
     const card = h("ha-card", {}, h("div", { class: "title" }, this._config.title || deviceName(v?.device) || "EV"));
     if (!v) card.append(h("p", { class: "err" }, t(this._hass, "not_found")));
-    else card.append(this._header(), this._tabs(), h("div", { role: "tabpanel" }, this._month()));
+    else {
+      const panel = this._tab === "sessions" ? this._sessionList() : this._month();
+      card.append(this._header(), this._tabs(), h("div", { role: "tabpanel", id: "panel" }, panel));
+    }
     this.shadowRoot.querySelector("ha-card")?.remove();
     this.shadowRoot.append(card);
   }
@@ -129,9 +131,38 @@ class EvChargeMonitorCard extends HTMLElement {
   }
 
   _tabs() {
-    // ponytail: one tab until S5/S6 add Sessions, Chart and Contract.
-    return h("div", { class: "tabs", role: "tablist" },
-      h("button", { role: "tab", "aria-selected": "true", tabindex: "0" }, t(this._hass, "month")));
+    const tab = (key) => h("button", {
+      role: "tab", "aria-selected": String(this._tab === key), "aria-controls": "panel",
+      onclick: () => { this._tab = key; this._render(); },
+    }, t(this._hass, key));
+    return h("div", { class: "tabs", role: "tablist" }, tab("month"), tab("sessions"));
+  }
+
+  _sessionList() {
+    const hass = this._hass, l = locale(hass);
+    if (this._sessions === undefined) return h("p", { class: "muted" }, t(hass, "loading"));
+    if (this._sessions === null) return h("p", { class: "err" }, `${t(hass, "error_sessions")}: ${this._sessionsError ?? ""}`);
+    const rows = [...(this._sessions.sessions ?? [])].reverse(); // newest first
+    if (!rows.length) return h("p", { class: "muted empty" }, t(hass, "no_sessions"));
+    const locs = locationMap(hass, this._vehicle.entry), labels = STRINGS[lang(hass)];
+    return h("ul", { class: "sessions" }, rows.map((r) => {
+      const cur = r.currency || hass.config?.currency, loc = locationOf(r, locs, labels);
+      return h("li", {}, h("button", { class: "srow", "data-sid": r.session_id, onclick: () => this._open(r) },
+        h("span", { class: "date" }, shortDate(r.start, l), h("br"), time(r.start, l)),
+        h("span", { class: "grow" },
+          h("span", { class: "where" }, h("i", { style: { background: loc.color } }), loc.name),
+          h("span", { class: "icons" }, statusKeys(r).map((k) => icon(hass, k)))),
+        h("span", { class: "num" }, `${num(r.energy_kwh, 1, l)} kWh`, h("br"), h("small", {}, money(r.cost, cur, l))),
+        h("span", { class: "num unit" }, unitText(r.cost, r.energy_kwh, cur, l))));
+    }));
+  }
+
+  _open(row) {
+    this._dialog?.close();
+    this._dialog = new SessionDialog({
+      hass: this._hass, entry: this._vehicle.entry, row,
+      locs: locationMap(this._hass, this._vehicle.entry), onDone: () => this._fetch(),
+    }).open(this.shadowRoot);
   }
 
   _month() {
@@ -188,6 +219,16 @@ ha-card{display:block;padding:12px 16px 16px;font-size:14px;line-height:1.4}
 .bar{height:4px;background:var(--divider-color,#e0e0e0);border-radius:2px;overflow:hidden;margin-top:3px}
 .bar div{height:100%}.live .bar div{background:var(--success-color,#43a047)}
 .err{color:var(--error-color,#d93f2f)}
+.sessions{list-style:none;margin:0;padding:0}.sessions li{border-bottom:1px solid var(--divider-color,#e0e0e0)}
+.sessions li:last-child{border-bottom:none}
+.srow{all:unset;box-sizing:border-box;width:100%;display:flex;gap:10px;align-items:center;padding:7px 0;cursor:pointer}
+.srow:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}
+.date{width:42px;flex:none;font-size:12px;color:var(--secondary-text-color,#727272);white-space:nowrap}
+.where{display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.where i{width:10px;height:10px;border-radius:2px;flex:none}
+.icons{display:flex;gap:4px;color:var(--secondary-text-color,#727272);--mdc-icon-size:16px;min-height:4px}
+.num{text-align:right;white-space:nowrap}.num small{font-size:12px;color:var(--secondary-text-color,#727272)}
+.num.unit{font-size:12px;width:84px;flex:none;color:var(--secondary-text-color,#727272)}
 `;
 
 if (!customElements.get("ev-charge-monitor-card")) {
@@ -196,6 +237,6 @@ if (!customElements.get("ev-charge-monitor-card")) {
   window.customCards.push({
     type: "ev-charge-monitor-card",
     name: "EV Charge Monitor",
-    description: "Current or last session, and the totals of the month per location.",
+    description: "Current or last session, the totals of the month per location, and the sessions.",
   });
 }

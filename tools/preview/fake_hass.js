@@ -51,12 +51,12 @@ const VEHICLES = {
 };
 const RUNNING = { kwh: 7.42, cost: 1.19 }; // the car's running session
 
-export function fakeHass({ mode = "running", language = "pt", now = new Date(), fail = false } = {}) {
+export function fakeHass({ mode = "running", language = "pt", now = new Date(), fail = false, admin = true } = {}) {
   const hass = {
     locale: { language },
     language,
     config: { currency: "EUR", time_zone: "Europe/Lisbon" },
-    user: { is_admin: true },
+    user: { is_admin: admin },
     entities: {},
     devices: {},
     states: {},
@@ -106,6 +106,12 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
   hass.callService = async (domain, service, data, target, notify, returnResponse) => {
     hass.calls.push({ domain, service, data, returnResponse });
     if (fail) throw { code: "service_validation_error", message: "Recorder not available" };
+    if (service === "get_sessions") return { context: {}, response: { sessions: empty ? [] : sessionRows(now, data?.vehicle) } };
+    if (service !== "get_monthly_totals") {
+      // The server gate of S1b, as the websocket API sends it.
+      if (!hass.user.is_admin) throw ADMIN_REFUSED;
+      return { context: {} };
+    }
     return { context: {}, response: monthlyTotals(now, empty, data?.vehicle) };
   };
   return hass;
@@ -141,3 +147,48 @@ const sum = (rows) => ({
   energy_kwh: round(rows.reduce((a, r) => a + r.energy_kwh, 0)),
   cost: round(rows.reduce((a, r) => a + r.cost, 0)),
 });
+
+export const ADMIN_REFUSED = {
+  code: "home_assistant_error",
+  message: "Only an administrator can change charging sessions and meter readings.",
+  translation_domain: "ev_charge_monitor",
+  translation_key: "admin_required",
+};
+
+const reading = (id, value, at) => ({ reading_id: id, value_kwh: value, at });
+
+/** get_sessions rows (N3 meter object), oldest first as the action returns them. */
+export function sessionRows(now, vehicle = "dev_car") {
+  const at = (days, hour, min = 0) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, min);
+    return d.toISOString();
+  };
+  const row = (id, days, hour, hours, kwh, cost, loc, extra = {}) => ({
+    session_id: id, vehicle: vehicle === "dev_van" ? "Van" : "Car", start: at(days, hour), end: at(days, hour + hours, 10),
+    energy_kwh: kwh, soc_start: 35, soc_end: 80, location_id: loc, location: LOCATION_NAMES[loc], tariff_split: {},
+    cost, currency: "EUR", energy_source: "power", gaps_min: 0, flags: [], source: "live", meter: null, ...extra,
+  });
+  const meter = (start, end, status, missing = null) => ({
+    start: start && reading(`r_${start}`, start, null), end: end && reading(`r_${end}`, end, null),
+    kwh: start && end ? Math.round((end - start) * 1000) / 1000 : null, status, missing,
+  });
+  if (vehicle === "dev_van") {
+    return [
+      row("s_van_1", 4, 19, 3, 12.5, 1.95, LOC_HOME, { meter: meter(12260.4, 12274.1, "verified") }),
+      row("s_van_2", 1, 9, 3, 9.8, 0, LOC_OFFICE),
+    ];
+  }
+  return [
+    row("s_car_1", 41, 22, 2, 64.0, null, LOC_HOME, { flags: ["implausible", "imported"], source: "imported" }),
+    row("s_car_2", 12, 23, 4, 15.0, 2.25, LOC_HOME, {
+      flags: ["cost_corrected", "manual"], source: "manual", meter: meter(12183.0, 12200.9, "accepted"),
+    }),
+    row("s_car_3", 8, 1, 4, 19.2, 2.9, LOC_HOME, { meter: meter(12201.2, 12222.5, "verified") }),
+    row("s_car_4", 6, 14, 1, 22.3, 6.1, "other"),
+    row("s_car_5", 5, 9, 4, 12.0, 0, LOC_OFFICE),
+    row("s_car_6", 3, 0, 4, 21.0, 3.4, LOC_HOME, { meter: meter(12300.1, 12327.9, "divergent") }),
+    row("s_car_7", 0, 1, 3, 18.6, 3.0, LOC_HOME, { meter: meter(12345.6, null, "to_complete", "end") }),
+  ];
+}
+
+const LOCATION_NAMES = { [LOC_HOME]: "Home", [LOC_OFFICE]: "Office", other: "Other" };
