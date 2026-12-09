@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .access import require_admin
 from .const import DOMAIN
 from .entity import EvLocationEntity, EvVehicleEntity
 from .runtime import EvConfigEntry
@@ -99,7 +100,8 @@ class LastSessionCost(EvVehicleEntity, NumberEntity):
         return None if rec is None or rec.session.cost is None else float(rec.session.cost.total)
 
     async def async_set_native_value(self, value: float) -> None:
-        """Overwrite the cost of the last session."""
+        """Overwrite the cost of the last session (administrator only, as set_session_cost)."""
+        await require_admin(self.hass, self._context)
         if (rec := self._last()) is None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="session_not_found"

@@ -601,6 +601,7 @@
     }
   },
   "exceptions": {
+    "admin_required": { "message": "Only an administrator can change charging sessions and meter readings." },
     "unknown_vehicle": { "message": "The device is not a vehicle of this entry." },
     "session_not_found": { "message": "No stored session has this id." },
     "session_not_implausible": { "message": "This session is not marked implausible." },

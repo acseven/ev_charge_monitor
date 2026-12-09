@@ -230,6 +230,23 @@ the location series. They are rebuilt from the stored sessions at each start, so
 (Developer tools, Statistics), a restart brings them back. A session at a location that you removed
 still counts, under its location id.
 
+### Who can use the actions
+
+Only an administrator can change sessions and readings. The edit actions (`import_sessions`,
+`add_session`, `delete_session`, `accept_session`, `set_session_cost`, `add_meter_reading`,
+`edit_meter_reading`, `delete_meter_reading`, `set_session_meter`, `match_meter_readings`) refuse a
+user that is not an administrator with an `Unauthorized` error, and change nothing. An automation
+or a script that runs on its own (no user) can still use them. The read actions (`get_sessions`,
+`get_monthly_totals`, `export_meter_readings`) stay open to all users. The same rule applies to the dashboard
+entities that write: the **Register start reading** and **Register end reading** buttons, and the
+vehicle's **Last session cost** number.
+
+The phone notification actions (**Use**, **Enter value**, **Fix reading**, **Accept**) work
+only when the phone is registered in the Companion app by an administrator. A tap from the phone
+of another user changes nothing: the log shows one warning, no reply is sent, and the
+notification stays, so an administrator can still answer it. Register the reading-request phone
+under an administrator.
+
 ### Implausible imported sessions
 
 An imported session is **implausible** when its average power (kWh divided by the time from

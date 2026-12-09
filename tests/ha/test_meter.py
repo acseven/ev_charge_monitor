@@ -5,14 +5,15 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components import persistent_notification
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
+from pytest_homeassistant.common import MockUser, async_fire_time_changed, async_mock_service
 
 from custom_components.ev_charge_monitor.const import DOMAIN
 
@@ -28,6 +29,7 @@ from .conftest import (
 )
 
 PHONE = "mobile_app_phone"  # generic test target (privacy rule)
+ADMIN_ID = "admin_user"  # owner of the phone that taps the actions (admin gate, S1b)
 
 
 def meter_entry(**meter):
@@ -43,6 +45,8 @@ def meter_entry(**meter):
 
 
 async def _setup(hass: HomeAssistant, zone, **meter):
+    admins = await hass.auth.async_get_group(GROUP_ID_ADMIN)
+    MockUser(id=ADMIN_ID, groups=[admins]).add_to_hass(hass)
     set_car(hass, power=0, status="Idle", soc=50)
     entry = meter_entry(**meter)
     entry.add_to_hass(hass)
@@ -70,10 +74,19 @@ def _device(hass: HomeAssistant, entry) -> str:
     return device.id
 
 
-def _tap(hass: HomeAssistant, note: dict, verb: str, reply: str | None = None) -> None:
+def _tap(
+    hass: HomeAssistant,
+    note: dict,
+    verb: str,
+    reply: str | None = None,
+    user_id: str | None = ADMIN_ID,
+) -> None:
+    """Tap a push action, as HA fires it: the context is the phone owner (``user_id``)."""
     action = next(a for a in note["data"]["actions"] if a["action"].startswith(f"EVCM_{verb}_"))
     hass.bus.async_fire(
-        "mobile_app_notification_action", {"action": action["action"], "reply_text": reply}
+        "mobile_app_notification_action",
+        {"action": action["action"], "reply_text": reply},
+        context=Context(user_id=user_id),
     )
 
 
