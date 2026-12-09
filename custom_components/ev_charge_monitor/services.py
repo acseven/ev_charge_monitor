@@ -110,6 +110,7 @@ def session_row(runtime: EvRuntime, rec: StoredSession, currency: str) -> dict[s
     """One session in the get_sessions response (prototype M shape)."""
     s = rec.session
     vehicle = runtime.vehicles.get(rec.vehicle_id)
+    meter = runtime.meters.get(s.location_id or "")
     return {
         "session_id": s.session_id,
         "vehicle": vehicle.name if vehicle else rec.vehicle_id,
@@ -127,6 +128,7 @@ def session_row(runtime: EvRuntime, rec: StoredSession, currency: str) -> dict[s
         "gaps_min": float(round(s.gaps_min, 1)),
         "flags": sorted(s.flags),
         "source": session_source(s),
+        "meter": None if meter is None else meter.meter_object(rec),
     }
 
 

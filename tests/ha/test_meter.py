@@ -11,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed, async_mock_service
 
 from custom_components.ev_charge_monitor.const import DOMAIN
@@ -290,3 +291,53 @@ async def test_late_resolve_saves_at_once(hass: HomeAssistant, zone, freezer, ha
     data = hass_storage[key]["data"]
     assert data["detectors"][VEHICLE_ID]["location_id"] == LOCATION_ID
     assert [n["kind"] for n in data["notifications"].values()] == ["start"]
+
+
+async def test_session_row_meter_object_and_missing(hass: HomeAssistant, zone, freezer) -> None:
+    """N3 and N5: the ``meter`` object of each status, and ``missing`` in the sensor and the row."""
+    from custom_components.ev_charge_monitor.engine.meter import MeterMark, ReadingKind
+
+    from .test_match import H, _reading, _session
+
+    entry = await _setup(hass, zone)
+    freezer.tick(12 * H)  # the sessions come after the meter mode start
+    store, meter = entry.runtime_data.store, entry.runtime_data.meters[LOCATION_ID]
+    b = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - 10 * H
+    ok = _session(store, b, 1, 5, live=True)
+    div = _session(store, b + 2 * H, 1, 5, live=True)
+    acc = _session(store, b + 4 * H, 1, 5, live=True)
+    no_end = _session(store, b + 6 * H, 1, 5, live=True)
+    no_start = _session(store, b + 7 * H, 1, 5, live=True)
+    both = _session(store, b + 8 * H, 1, 5, live=True)
+    for sid, t, v0, v1 in ((ok, b, "1000.0", "1005.0"), (div, b + 2 * H, "1005.0", "1015.0"),
+                           (acc, b + 4 * H, "1015.0", "1020.0")):
+        _reading(store, v0, t, ReadingKind.START, sid)
+        _reading(store, v1, t + H, ReadingKind.END, sid)
+    store.session(ok).meter_mark = MeterMark.VERIFIED
+    store.session(div).meter_mark = MeterMark.DIVERGENT
+    store.session(acc).meter_mark = MeterMark.ACCEPTED
+    _reading(store, "1020.0", b + 6 * H, ReadingKind.START, no_end)
+    _reading(store, "1025.0", b + 8 * H, ReadingKind.END, no_start)
+    meter.changed(None)
+    await hass.async_block_till_done()
+
+    rows = (await _call(hass, "get_sessions", config_entry_id=entry.entry_id))["sessions"]
+    by_id = {r["session_id"]: r["meter"] for r in rows}
+    assert {k: by_id[k]["status"] for k in by_id} == {
+        ok: "verified", div: "divergent", acc: "accepted",
+        no_end: "to_complete", no_start: "to_complete", both: "to_complete",
+    }
+    assert by_id[ok]["kwh"] == 5.0
+    assert by_id[div]["kwh"] == 10.0
+    assert by_id[ok]["start"] == {
+        "reading_id": by_id[ok]["start"]["reading_id"], "value_kwh": 1000.0, "at": b.isoformat()
+    }
+    assert by_id[ok]["missing"] is None
+    assert by_id[no_end] | {"start": None} == {
+        "start": None, "end": None, "kwh": None, "status": "to_complete", "missing": "end"
+    }
+    assert by_id[no_start]["start"] is None
+    assert by_id[no_start]["end"]["value_kwh"] == 1025.0
+    missing = {no_end: "end", no_start: "start", both: "both"}
+    assert {k: by_id[k]["missing"] for k in missing} == missing
+    assert _state(hass, "sensor", "meter_to_complete").attributes["missing"] == missing

@@ -163,3 +163,17 @@ async def test_location_month_rounded(hass: HomeAssistant, zone, freezer) -> Non
     energy = _state(hass, "sensor", "location_month_energy").state
     cost = _state(hass, "sensor", "location_month_cost").state
     assert (energy, cost) == ("10.33", "1.65")  # cost 10.3333 * 0.16 = 1.653328
+
+
+async def test_location_id_attribute(hass: HomeAssistant, zone, freezer) -> None:
+    """N6: every location sensor carries ``location_id``, with or without a meter."""
+    entry = make_entry()
+    await _add_setup(hass, freezer, entry)
+    assert _state(hass, "sensor", "location_month_energy").attributes["location_id"] == LOCATION_ID
+    meter_entry = await _meter_setup(hass, zone)
+    energy = _state(hass, "sensor", "meter_month_energy")
+    assert energy.attributes["location_id"] == LOCATION_ID
+    to_complete = _state(hass, "sensor", "meter_to_complete")
+    assert to_complete.attributes["location_id"] == LOCATION_ID
+    assert to_complete.attributes["missing"] == {}
+    assert meter_entry
