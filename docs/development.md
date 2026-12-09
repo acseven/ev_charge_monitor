@@ -5,14 +5,42 @@ Assistant imports. The HA layer is tested with the official test harness.
 
 ## Test gate
 
-Run both commands, in this order, before each pull request:
+Run these commands, in this order, before each pull request:
 
 ```sh
 uv run --python 3.14 --with pytest-homeassistant==2026.11.1 pytest -q
 uv run --with ruff ruff check .
+node --test tests/js/
 ```
 
 CI also runs the `validate` workflow (HACS action and hassfest) and the `privacy` workflow.
+
+## Card and panel (JavaScript)
+
+The card and the panel are plain ES modules in `custom_components/ev_charge_monitor/frontend/`,
+with no build step and no npm packages. Run the tests with Node:
+
+```sh
+node --test tests/js/
+```
+
+The tests use a fake DOM (`tests/js/fake_el.mjs`) and a fake `hass` (`tools/preview/fake_hass.js`).
+The pytest suite also runs them (`tests/test_frontend_js.py`).
+
+### Offline preview
+
+`tools/preview` builds one self-contained HTML page with the card and the panel on fixture data.
+No Home Assistant is needed. Write the page outside the repository:
+
+```sh
+node tools/preview/build_preview.mjs /tmp/ev_charge_monitor-temp/preview
+open /tmp/ev_charge_monitor-temp/preview/preview.html
+```
+
+Query options (all in the header of `tools/preview/build_preview.mjs`): `mode=running|last|empty`,
+`theme=light|dark`, `lang=pt|en`, `tab=sessions|chart|contract`, `view=panel`, `open=<session id>`,
+`admin=0`. The screenshots in `docs/images` come from this page. Use fixtures only; check by eye
+that no real name, place, id or coordinate shows.
 
 ## Dependencies
 
