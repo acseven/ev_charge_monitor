@@ -38,6 +38,19 @@ No wallbox or energy meter required.
 </p>
 <img src="docs/images/02-dashboard.png" alt="Dashboard chart of daily charging energy per location">
 
+The card and the side panel (fixture data):
+
+<p>
+  <img src="docs/images/card-month.png" alt="Card, Month tab: energy, cost and average price, with a bar for each location" width="32%">
+  <img src="docs/images/card-sessions.png" alt="Card, Sessions tab: the list of sessions with status icons" width="32%">
+  <img src="docs/images/card-chart.png" alt="Card, Chart tab: energy for each month, stacked by location" width="32%">
+</p>
+<img src="docs/images/panel-desktop.png" alt="Side panel Charging on a wide screen: filters, table, legend and export">
+<p>
+  <img src="docs/images/panel-phone.png" alt="Side panel on a phone: one row for each session" width="40%">
+  <img src="docs/images/session-dialog.png" alt="Session dialog: cost, meter readings and meter energy" width="40%">
+</p>
+
 ## Installation
 
 Requires Home Assistant **2026.11** or newer.
@@ -74,6 +87,36 @@ The integration is not in the default Marketplace catalog yet, so you add it fro
 Each vehicle and each location is a device with its own entities. All options, the advanced
 detection settings and the own-meter setup are in [docs/configuration.md](docs/configuration.md).
 
+## Card and side panel
+
+### Card
+
+The card shows the last or current session, then four tabs: **Month** (energy, cost and average
+price, by location), **Sessions** (the list; tap a row to open the session dialog), **Chart**
+(energy by month and location) and **Contract** (km used, left and forecast; only for a vehicle
+with a km limit).
+
+1. Edit a dashboard, select **Add card** and pick **EV Charge and Monitoring**. The picker also
+   offers it from a vehicle entity.
+2. In the visual editor, choose the vehicle and the tab to show first.
+
+```yaml
+type: custom:ev-charge-monitor-card
+vehicle: <vehicle device id>   # required
+entry: <config entry id>       # optional; default: the entry of the vehicle
+tab: month                     # optional: month | sessions | chart | contract
+```
+
+### Side panel
+
+The sidebar has an entry **Carregamentos** (**Charging** when Home Assistant is not in
+Portuguese). It lists the sessions of all vehicles, with filters (period, vehicle, location,
+source, status) and an export: copy as TSV or Markdown, or download CSV. All users see the panel.
+Only an administrator can edit a session or delete it; for other users the dialog is read-only.
+Delete has two steps: the first shows what is removed, the second confirms.
+
+Details: [docs/configuration.md](docs/configuration.md#card-and-side-panel).
+
 ## Energy dashboard
 
 Imported, manual and live sessions go into one external statistic per vehicle
@@ -106,6 +149,17 @@ the km driven minus the EV cost. See [docs/configuration.md](docs/configuration.
 
 Meter locations have more actions (add, edit, delete, match and export readings). See
 [docs/configuration.md](docs/configuration.md#actions).
+
+## Release notes
+
+### v0.2.0
+
+- New: the Lovelace card, the side panel, the `get_monthly_totals` action and new sensor
+  attributes. See [docs/configuration.md](docs/configuration.md).
+- **Changed: the edit actions and the phone notification actions now need an administrator.**
+  A user that is not an administrator gets an `Unauthorized` error. Automations and scripts that
+  run without a user id keep working. Register the phone for reading requests under an
+  administrator, or its notification buttons do nothing.
 
 ## Privacy
 

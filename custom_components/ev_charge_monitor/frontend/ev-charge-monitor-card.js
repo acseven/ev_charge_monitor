@@ -346,7 +346,7 @@ ha-card{display:block;padding:12px 16px 16px;font-size:14px;line-height:1.4}
 .sessions li:last-child{border-bottom:none}
 .srow{all:unset;box-sizing:border-box;width:100%;display:flex;gap:10px;align-items:center;padding:7px 0;cursor:pointer}
 .srow:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-2px}
-.date{width:42px;flex:none;font-size:12px;color:var(--secondary-text-color,#727272);white-space:nowrap}
+.date{width:5.6em;flex:none;font-size:12px;color:var(--secondary-text-color,#727272);white-space:nowrap}
 .where{display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .where i{width:10px;height:10px;border-radius:2px;flex:none}
 .icons{display:flex;gap:4px;color:var(--secondary-text-color,#727272);--mdc-icon-size:16px;min-height:4px}
