@@ -25,7 +25,8 @@ PANEL_PATH = "ev-charge-monitor"  # sidebar URL: /ev-charge-monitor
 PANEL_TITLE = "Charging"  # ponytail: fixed title; S7 makes it follow the HA language (Q3)
 PANEL_ICON = "mdi:ev-station"
 
-# "static": base URLs served (aiohttp cannot remove a route); "active": base URL in use, or None.
+# "static": base URLs whose JS files are served (aiohttp cannot remove a route).
+# "active": base URL in use, or None.
 DATA: HassKey[dict] = HassKey(f"{DOMAIN}_frontend")
 
 
@@ -45,8 +46,12 @@ async def async_register(hass: HomeAssistant, version: str) -> None:
     base = base_url(version)
     try:
         if base not in data["static"]:
+            # One route per JS file: static paths have no auth, so the Python files stay unserved.
             await hass.http.async_register_static_paths(
-                [StaticPathConfig(base, str(Path(__file__).parent), cache_headers=True)]
+                [
+                    StaticPathConfig(f"{base}/{js.name}", str(js), cache_headers=True)
+                    for js in sorted(Path(__file__).parent.glob("*.js"))
+                ]
             )
             data["static"].add(base)
         frontend.add_extra_js_url(hass, f"{base}/{CARD}")

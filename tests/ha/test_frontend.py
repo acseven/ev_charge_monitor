@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -14,6 +15,8 @@ from custom_components.ev_charge_monitor.const import DOMAIN
 from custom_components.ev_charge_monitor.frontend import CARD, PANEL, PANEL_PATH
 
 from .conftest import make_entry, set_car
+
+JS_FILES = {CARD, PANEL, "shared.js", "strings.js"}
 
 
 @pytest.fixture
@@ -41,9 +44,12 @@ async def test_register_once_and_remove_after_last_unload(hass: HomeAssistant, z
     await _setup(hass, second)
 
     web.async_register_static_paths.assert_awaited_once()
-    (config,) = web.async_register_static_paths.await_args.args[0]
-    assert config.url_path == base
-    assert config.path.endswith("ev_charge_monitor/frontend")
+    configs = web.async_register_static_paths.await_args.args[0]
+    served = {c.url_path: Path(c.path) for c in configs}
+    assert set(served) == {f"{base}/{name}" for name in JS_FILES}
+    assert all(path.is_file() and path.suffix == ".js" for path in served.values())
+    assert f"{base}/__init__.py" not in served  # static paths have no auth: no Python served
+    assert not any(url == base or "__pycache__" in url for url in served)
     assert hass.data[DATA_EXTRA_MODULE_URL].urls == {f"{base}/{CARD}"}
     panel = hass.data[DATA_PANELS][PANEL_PATH]
     assert panel.require_admin is False
