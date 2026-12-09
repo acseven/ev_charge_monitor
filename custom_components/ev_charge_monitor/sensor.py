@@ -294,7 +294,12 @@ LOCATION_SENSORS: tuple[EvLocationSensorDescription, ...] = (
         translation_key="meter_to_complete",
         meter_only=True,
         value_fn=lambda r, lid, m: len(m.to_complete()) if m else None,
-        attrs_fn=lambda m: {"session_ids": [x.session.session_id for x in m.to_complete()]},
+        attrs_fn=lambda m: {
+            "session_ids": [x.session.session_id for x in m.to_complete()],
+            "missing": {
+                x.session.session_id: m.missing(x.session.session_id) for x in m.to_complete()
+            },
+        },
     ),
 )
 
@@ -321,6 +326,7 @@ def _contract_attrs(v: VehicleRuntime) -> dict[str, Any] | None:
     return {
         "period_start": p.start.isoformat(),
         "period_end": p.end.isoformat(),
+        "limit": float(p.limit),
         "year_start_estimated": v.contract.estimated(),
     }
 
@@ -399,7 +405,7 @@ class EvLocationSensor(EvLocationEntity, SensorEntity):
     """Month totals of a location; meter totals for meter locations."""
 
     entity_description: EvLocationSensorDescription
-    _unrecorded_attributes = frozenset({"session_ids"})
+    _unrecorded_attributes = frozenset({"session_ids", "missing", "location_id"})
 
     @property
     def native_value(self) -> Any:
@@ -422,9 +428,10 @@ class EvLocationSensor(EvLocationEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Ids of the sessions to complete."""
+        """The location id, and the sessions to complete at a meter location."""
         fn = self.entity_description.attrs_fn
-        return None if fn is None or self.meter is None else fn(self.meter)
+        extra = fn(self.meter) if fn and self.meter else {}
+        return {"location_id": self.location_id, **extra}
 
 
 class EvSensor(EvVehicleEntity, SensorEntity):

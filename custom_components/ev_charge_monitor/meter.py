@@ -232,6 +232,37 @@ class MeterLocation:
             return TO_COMPLETE
         return rec.meter_mark.value
 
+    def missing(self, session_id: str) -> str | None:
+        """``start``, ``end`` or ``both`` for a missing reading; None when none is missing."""
+        no_start = self.store.session_reading(session_id, ReadingKind.START) is None
+        no_end = self.store.session_reading(session_id, ReadingKind.END) is None
+        if no_start and no_end:
+            return "both"
+        return "start" if no_start else "end" if no_end else None
+
+    def meter_object(self, rec: StoredSession) -> dict[str, Any]:
+        """The ``meter`` object of a ``get_sessions`` row (plan v0.3, N3)."""
+        sid = rec.session.session_id
+
+        def point(kind: ReadingKind) -> dict[str, Any] | None:
+            r = self.store.session_reading(sid, kind)
+            if r is None:
+                return None
+            return {
+                "reading_id": r.reading_id,
+                "value_kwh": float(round(r.value_kwh, 3)),
+                "at": r.ts.isoformat(),
+            }
+
+        kwh = self.meter_kwh(sid)
+        return {
+            "start": point(ReadingKind.START),
+            "end": point(ReadingKind.END),
+            "kwh": None if kwh is None else float(round(kwh, 3)),
+            "status": self.status(rec),
+            "missing": self.missing(sid),
+        }
+
     def divergent(self) -> list[StoredSession]:
         """Divergent live sessions here (Repairs issues), older ones with readings included."""
         records = self.store.query(location_ids={self.id})

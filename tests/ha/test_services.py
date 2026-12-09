@@ -30,6 +30,7 @@ async def test_get_sessions_filters(hass: HomeAssistant, entry, freezer) -> None
     assert row["location"] == "Office"
     assert row["currency"] == hass.config.currency
     assert set(row) >= {"start", "end", "energy_kwh", "soc_start", "soc_end", "cost", "gaps_min"}
+    assert row["meter"] is None  # no meter at this location
 
     office = await _call(hass, config_entry_id=entry.entry_id, location=["office"])
     assert office["totals"]["sessions"] == 1
