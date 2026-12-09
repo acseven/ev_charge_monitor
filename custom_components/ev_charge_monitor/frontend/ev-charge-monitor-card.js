@@ -16,6 +16,7 @@ import {
   contractModel,
   deviceEntities,
   deviceName,
+  editorSchema,
   entitySuggestion,
   findVehicle,
   h,
@@ -282,33 +283,31 @@ class EvChargeMonitorCardEditor extends HTMLElement {
     return !!v && contractModel(this._hass, v.ents) !== null;
   }
 
+  // HA's own form (ha-form with select selectors), as the other HA editors. One form, updated in place:
+  // an open list stays open when hass changes.
   _render() {
     if (!this._hass || !this._config) return;
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" }).append(h("style", {}, EDITOR_CSS));
+    if (!this.shadowRoot) {
+      this._form = h("ha-form");
+      this._form.computeLabel = (schema) => t(this._hass, schema.name === "tab" ? "first_tab" : schema.name);
+      this._form.addEventListener("value-changed", (e) => {
+        const v = e.detail.value;
+        for (const name of ["vehicle", "tab"]) if (v[name] !== (this._config[name] ?? (name === "tab" ? "month" : undefined))) this._change(name, v[name]);
+      });
+      this.attachShadow({ mode: "open" }).append(this._form);
+    }
     const hass = this._hass;
-    const select = (name, label, options, current) =>
-      h("label", {}, label, h("select", { name, onchange: (e) => this._change(name, e.target.value) },
-        options.map(([value, text]) => h("option", { value, selected: value === current, disabled: value === "" }, text))));
-    const vehicles = vehicleDevices(hass).map((d) => [d.id, deviceName(d)]);
-    // hass changes on every state change in HA: rebuild the form only when its content changes (an open list stays open).
     const withContract = this._hasContract(this._config.vehicle);
-    const sig = JSON.stringify([locale(hass), vehicles, this._config, withContract]);
+    const schema = editorSchema(hass, this._config, withContract);
+    // hass changes on every state change in HA: touch the form only when its content changes.
+    const sig = JSON.stringify([locale(hass), schema, this._config]);
+    this._form.hass = hass;
     if (sig === this._sig) return;
     this._sig = sig;
-    const known = vehicles.some(([id]) => id === this._config.vehicle);
-    this.shadowRoot.querySelector("form")?.remove();
-    this.shadowRoot.append(h("form", {},
-      select("vehicle", t(hass, "vehicle"), known ? vehicles : [["", "–"], ...vehicles], known ? this._config.vehicle : ""),
-      select("tab", t(hass, "first_tab"), ["month", "sessions", "chart", ...(withContract ? ["contract"] : [])].map((k) => [k, t(hass, k)]), this._config.tab ?? "month")));
+    this._form.schema = schema;
+    this._form.data = { vehicle: this._config.vehicle ?? "", tab: this._config.tab ?? "month" };
   }
 }
-
-const EDITOR_CSS = `
-form{display:grid;gap:12px;font-size:14px;color:var(--primary-text-color)}
-label{display:grid;gap:4px;font-size:12px;color:var(--secondary-text-color)}
-select{font:inherit;font-size:15px;padding:8px;border:1px solid var(--divider-color,#ccc);border-radius:6px;background:var(--card-background-color,#fff);color:var(--primary-text-color)}
-select:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
-`;
 
 const CSS = `
 :host{display:block}

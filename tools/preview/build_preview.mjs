@@ -80,6 +80,49 @@ customElements.define("ha-icon", class extends HTMLElement {
       'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[this.getAttribute("icon")] || "") + "</svg>";
   }
 });
+// Stand-in for HA's ha-form with select selectors: a labelled dropdown for each schema item (preview only;
+// the real form is HA's own). It sets the same properties and fires the same value-changed event.
+customElements.define("ha-form", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._p = {};
+  }
+  set schema(v) { this._p.schema = v; this._draw(); }
+  get schema() { return this._p.schema; }
+  set data(v) { this._p.data = v; this._draw(); }
+  get data() { return this._p.data; }
+  set computeLabel(v) { this._p.computeLabel = v; this._draw(); }
+  set hass(v) { this._p.hass = v; }
+  _draw() {
+    const { schema, data, computeLabel } = this._p;
+    if (!schema || !data || !computeLabel) return;
+    const style = document.createElement("style");
+    style.textContent = ":host{display:grid;gap:12px}.f{display:block;position:relative;background:var(--secondary-background-color);" +
+      "border-radius:4px 4px 0 0;border-bottom:1px solid var(--secondary-text-color);padding:6px 12px 4px;height:36px}" +
+      "span{display:block;font-size:12px;color:var(--secondary-text-color)}select{position:absolute;inset:18px 8px 0 8px;width:calc(100% - 16px);" +
+      "border:none;background:none;font:inherit;font-size:16px;color:var(--primary-text-color);outline:none;appearance:none}" +
+      ".f::after{content:'▾';position:absolute;right:12px;top:14px;color:var(--secondary-text-color)}";
+    this.shadowRoot.replaceChildren(style, ...schema.map((item) => {
+      const select = document.createElement("select");
+      for (const o of item.selector.select.options) {
+        const opt = document.createElement("option");
+        Object.assign(opt, { value: o.value, textContent: o.label, selected: o.value === data[item.name] });
+        select.append(opt);
+      }
+      select.addEventListener("change", () => {
+        this._p.data = { ...this._p.data, [item.name]: select.value };
+        this.dispatchEvent(new CustomEvent("value-changed", { detail: { value: this._p.data }, bubbles: true, composed: true }));
+      });
+      const label = document.createElement("label");
+      label.className = "f";
+      const text = document.createElement("span");
+      text.textContent = computeLabel(item);
+      label.append(text, select);
+      return label;
+    }));
+  }
+});
 // Stand-in for HA's ha-card.
 customElements.define("ha-card", class extends HTMLElement {
   constructor() {

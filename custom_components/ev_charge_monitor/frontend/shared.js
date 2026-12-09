@@ -364,6 +364,17 @@ export function statusKeys(row) {
   return keys;
 }
 
+/** Schema of the card editor, for ha-form with selectors (EV-Q62). */
+export function editorSchema(hass, config, withContract) {
+  const vehicles = vehicleDevices(hass).map((d) => ({ value: d.id, label: deviceName(d) }));
+  const tabs = ["month", "sessions", "chart", ...(withContract ? ["contract"] : [])].map((k) => ({ value: k, label: t(hass, k) }));
+  const known = vehicles.some((v) => v.value === config?.vehicle);
+  return [
+    { name: "vehicle", required: true, selector: { select: { mode: "dropdown", options: known ? vehicles : [{ value: "", label: "–" }, ...vehicles] } } },
+    { name: "tab", selector: { select: { mode: "dropdown", options: tabs } } },
+  ];
+}
+
 // ------------------------------------------------------------------ session dialog (S5; S7 reuses it)
 
 /** The UI follows the server gate (plan 3.2); the server is the real check. */
