@@ -41,6 +41,11 @@ def base_url(version: str) -> str:
     return f"/{DOMAIN}/{version}"
 
 
+def _js_files() -> list[Path]:
+    """The served JS files of this folder (blocking I/O: call it in an executor)."""
+    return sorted(Path(__file__).parent.glob("*.js"))
+
+
 async def async_register(hass: HomeAssistant, version: str) -> None:
     """Serve the folder, load the card on every page, add the panel. Once for all entries."""
     if "frontend" not in hass.config.components:  # after_dependency: absent in a minimal setup
@@ -52,12 +57,11 @@ async def async_register(hass: HomeAssistant, version: str) -> None:
     base = base_url(version)
     try:
         if base not in data["static"]:
+            # glob does a scandir: keep it out of the event loop (HA blocking-call check, R40).
+            files = await hass.async_add_executor_job(_js_files)
             # One route per JS file: static paths have no auth, so the Python files stay unserved.
             await hass.http.async_register_static_paths(
-                [
-                    StaticPathConfig(f"{base}/{js.name}", str(js), cache_headers=True)
-                    for js in sorted(Path(__file__).parent.glob("*.js"))
-                ]
+                [StaticPathConfig(f"{base}/{js.name}", str(js), cache_headers=True) for js in files]
             )
             data["static"].add(base)
         frontend.add_extra_js_url(hass, f"{base}/{CARD}")
