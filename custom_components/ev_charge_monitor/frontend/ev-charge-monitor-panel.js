@@ -294,7 +294,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .muted{color:var(--secondary-text-color)}.err{color:var(--error-color,#d93f2f)}
 .list{background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;overflow:hidden}
 .row{all:unset;box-sizing:border-box;width:100%;display:grid;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--divider-color);
-  grid-template-columns:96px 36px 104px 1fr 1fr 1.2fr 1.4fr 32px;white-space:nowrap}
+  grid-template-columns:128px 72px 104px 1fr 1fr 1.2fr 1.4fr 32px;white-space:nowrap}
 button.row{cursor:pointer}button.row:hover{background:var(--secondary-background-color)}
 .row:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
 .row:last-child{border-bottom:none}
@@ -315,7 +315,7 @@ textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;b
   .toggle{display:inline-flex}.filters{display:none}.filters.open{display:grid;grid-template-columns:1fr 1fr}
   .head{display:none}
   /* A phone row: date and place on top, numbers below. The row is still one button. */
-  .row{grid-template-columns:auto 28px auto 1fr auto;grid-template-areas:"date loc veh status edit" "energy cost unit unit unit";row-gap:2px;padding:10px 12px}
+  .row{column-gap:12px;grid-template-columns:auto 28px auto 1fr auto;grid-template-areas:"date loc veh status edit" "energy cost unit unit unit";row-gap:2px;padding:10px 12px}
   .c-date{grid-area:date;color:var(--secondary-text-color)}.c-location{grid-area:loc}.c-vehicle{grid-area:veh;color:var(--secondary-text-color)}.c-status{grid-area:status}.c-edit{grid-area:edit}
   .c-energy{grid-area:energy;text-align:left}.c-cost{grid-area:cost;text-align:left}.c-unit_price{grid-area:unit}
 }
