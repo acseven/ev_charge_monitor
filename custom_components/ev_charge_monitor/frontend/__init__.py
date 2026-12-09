@@ -22,12 +22,18 @@ CARD = "ev-charge-monitor-card.js"
 PANEL = "ev-charge-monitor-panel.js"
 PANEL_ELEMENT = "ev-charge-monitor-panel"
 PANEL_PATH = "ev-charge-monitor"  # sidebar URL: /ev-charge-monitor
-PANEL_TITLE = "Charging"  # ponytail: fixed title; S7 makes it follow the HA language (Q3)
+PANEL_TITLES = {"pt": "Carregamentos"}  # Q3: Portuguese; any other language: "Charging"
+PANEL_TITLE_DEFAULT = "Charging"
 PANEL_ICON = "mdi:ev-station"
 
 # "static": base URLs whose JS files are served (aiohttp cannot remove a route).
 # "active": base URL in use, or None.
 DATA: HassKey[dict] = HassKey(f"{DOMAIN}_frontend")
+
+
+def panel_title(language: str) -> str:
+    """Sidebar title in the HA language (Q3): `pt` and `pt-BR` give "Carregamentos"."""
+    return PANEL_TITLES.get(language.split("-")[0].lower(), PANEL_TITLE_DEFAULT)
 
 
 def base_url(version: str) -> str:
@@ -60,7 +66,7 @@ async def async_register(hass: HomeAssistant, version: str) -> None:
             hass,
             frontend_url_path=PANEL_PATH,
             webcomponent_name=PANEL_ELEMENT,
-            sidebar_title=PANEL_TITLE,
+            sidebar_title=panel_title(hass.config.language),
             sidebar_icon=PANEL_ICON,
             module_url=f"{base}/{PANEL}",
             require_admin=False,  # Q4: visible to all users; the services gate the edits (S1b)

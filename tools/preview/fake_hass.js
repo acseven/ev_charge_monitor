@@ -67,11 +67,15 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
     devices: {},
     states: {},
     calls: [],
+    deleted: new Set(), // session ids removed by delete_session (dry_run false)
   };
   device(hass, "dev_car", "Car", [...VEHICLE_KEYS, ...CONTRACT_KEYS], "car");
   device(hass, "dev_van", "Van", VEHICLE_KEYS, "van");
   device(hass, "dev_home", "Home", ["location_month_energy", "location_month_cost"], "home");
   device(hass, "dev_office", "Office", ["location_month_energy", "location_month_cost"], "office");
+  // The icon of a location sensor in the entity registry: the panel shows it for the location.
+  hass.entities[ent("home", "location_month_energy")].icon = "mdi:home";
+  hass.entities[ent("office", "location_month_energy")].icon = "mdi:office-building";
   // A device of another integration on the same entry id must not match.
   hass.devices.dev_other = { id: "dev_other", name: "Car", config_entries: [ENTRY] };
   const otherId = ent("other", "month_energy");
@@ -119,10 +123,22 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
   hass.callService = async (domain, service, data, target, notify, returnResponse) => {
     hass.calls.push({ domain, service, data, returnResponse });
     if (fail) throw { code: "service_validation_error", message: "Recorder not available" };
-    if (service === "get_sessions") return { context: {}, response: { sessions: empty ? [] : sessionRows(now, data?.vehicle) } };
+    if (service === "get_sessions") {
+      // Without a vehicle: all vehicles of the entry (the panel), oldest first.
+      const rows = data?.vehicle === undefined ? [...sessionRows(now, "dev_car"), ...sessionRows(now, "dev_van")] : sessionRows(now, data.vehicle);
+      rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      return { context: {}, response: { sessions: empty ? [] : rows.filter((r) => !hass.deleted.has(r.session_id)) } };
+    }
     if (service !== "get_monthly_totals") {
       // The server gate of S1b, as the websocket API sends it.
       if (!hass.user.is_admin) throw ADMIN_REFUSED;
+      if (service === "delete_session") {
+        const rows = [...sessionRows(now, "dev_car"), ...sessionRows(now, "dev_van")];
+        const row = rows.find((r) => r.session_id === data.session_id);
+        if (!row?.flags.includes("imported")) throw { code: "home_assistant_error", message: "Live sessions cannot be deleted", translation_key: "session_is_live" };
+        if (data.dry_run !== false) return { context: {}, response: { dry_run: true, session: row, readings: deleteReadings(row), statistics: [] } };
+        hass.deleted.add(data.session_id);
+      }
       return { context: {} };
     }
     return { context: {}, response: monthlyTotals(now, empty, data?.vehicle, history) };
@@ -179,6 +195,14 @@ export const ADMIN_REFUSED = {
   translation_key: "admin_required",
 };
 
+/** The meter readings linked to a session, as delete_session shows them (kind, value, time). */
+function deleteReadings(row) {
+  if (!row.meter) return [];
+  return ["start", "end"].filter((k) => row.meter[k]).map((k) => ({
+    reading_id: row.meter[k].reading_id, ts: row[k], value_kwh: row.meter[k].value_kwh, kind: k,
+  }));
+}
+
 const reading = (id, value, at) => ({ reading_id: id, value_kwh: value, at });
 
 /** get_sessions rows (N3 meter object), oldest first as the action returns them. */
@@ -205,7 +229,7 @@ export function sessionRows(now, vehicle = "dev_car") {
   return [
     row("s_car_1", 41, 22, 2, 64.0, null, LOC_HOME, { flags: ["implausible", "imported"], source: "imported" }),
     row("s_car_2", 12, 23, 4, 15.0, 2.25, LOC_HOME, {
-      flags: ["cost_corrected", "manual"], source: "manual", meter: meter(12183.0, 12200.9, "accepted"),
+      flags: ["cost_corrected", "imported", "manual"], source: "manual", meter: meter(12183.0, 12200.9, "accepted"),
     }),
     row("s_car_3", 8, 1, 4, 19.2, 2.9, LOC_HOME, { meter: meter(12201.2, 12222.5, "verified") }),
     row("s_car_4", 6, 14, 1, 22.3, 6.1, "other"),

@@ -88,8 +88,8 @@ test("locations by location_id (N6), with a stable colour and the device name", 
   const hass = fakeHass({ now: NOW });
   hass.devices.dev_home.name_by_user = "My place";
   assert.deepEqual(locationMap(hass, ENTRY), {
-    [LOC_HOME]: { name: "My place", color: PALETTE[0] },
-    [LOC_OFFICE]: { name: "Office", color: PALETTE[1] },
+    [LOC_HOME]: { name: "My place", color: PALETTE[0], icon: "mdi:home" },
+    [LOC_OFFICE]: { name: "Office", color: PALETTE[1], icon: "mdi:office-building" },
   });
 });
 

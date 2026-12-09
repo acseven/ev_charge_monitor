@@ -8,6 +8,9 @@
 //   &open=<session id>       open the session dialog of the first card (fixture ids: s_car_1 … s_car_7)
 //   &cost=<value>            type this cost in the open dialog (live €/kWh)
 //   &admin=0                 a user who is not an administrator (read-only dialog)
+//   &view=panel              the side panel instead of the cards. With: &filters=1 (open the filters), &open=<session id>
+//                            (the dialog), &delete=1 (step 1 of delete in that dialog), &export=tsv|md|csv (click that export).
+// body[data-dialog] holds the rectangle of the open dialog.
 // The modules are inlined as data: URLs, so file:// works. Write into a scratch folder, not the repo.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -21,7 +24,7 @@ if (!out) throw new Error("usage: node tools/preview/build_preview.mjs <out-dir>
 const urls = {};
 const dataUrl = (src) => `data:text/javascript;base64,${Buffer.from(src).toString("base64")}`;
 // Dependency order: each module's relative imports point at the data: URLs built before it.
-for (const name of ["strings.js", "shared.js", "ev-charge-monitor-card.js"]) {
+for (const name of ["strings.js", "shared.js", "ev-charge-monitor-card.js", "ev-charge-monitor-panel.js"]) {
   const src = readFileSync(join(frontend, name), "utf8").replace(/from "\.\/([\w.-]+)"/g, (_, dep) => `from "${urls[dep]}"`);
   urls[name] = dataUrl(src);
 }
@@ -51,6 +54,17 @@ const ICON_PATHS = {
   "mdi:check-circle-outline": '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
   "mdi:check-circle": '<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M8 12l3 3 5-6" stroke="var(--card-background-color)"/>',
   "mdi:alert-circle-outline": '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>',
+  "mdi:home": '<path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/>',
+  "mdi:office-building": '<path d="M4 21V4h10v17M14 9h6v12M4 21h16M7 8h4M7 12h4M7 16h4"/>',
+  "mdi:ev-station": '<path d="M5 21V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M4 21h12M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3M9 7l-2 4h4l-2 4"/>',
+  "mdi:map-marker": '<path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.500-7 12-7 12z"/><circle cx="12" cy="9" r="2.500"/>',
+  "mdi:help-circle-outline": '<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.400-1 1-1 1.700M12 17v.5"/>',
+  "mdi:pencil": '<path d="M4 20l1-4L16 5l3 3L8 19z M14 7l3 3"/>',
+  "mdi:filter-variant": '<path d="M3 6h18M6 12h12M10 18h4"/>',
+  "mdi:content-copy": '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  "mdi:language-markdown": '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 15V9l3 3 3-3v6M17 9v6M15 13l2 2 2-2"/>',
+  "mdi:download": '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  "mdi:menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
 };
 
 const html = `<!doctype html>
@@ -123,6 +137,12 @@ customElements.define("ha-form", class extends HTMLElement {
     }));
   }
 });
+customElements.define("ha-menu-button", class extends HTMLElement {
+  connectedCallback() {
+    this.style.cssText = "display:inline-flex;width:24px;height:24px;color:var(--primary-text-color);padding:8px";
+    this.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' + PATHS["mdi:menu"] + "</svg>";
+  }
+});
 // Stand-in for HA's ha-card.
 customElements.define("ha-card", class extends HTMLElement {
   constructor() {
@@ -134,10 +154,37 @@ customElements.define("ha-card", class extends HTMLElement {
   }
 });
 await import("${urls["ev-charge-monitor-card.js"]}");
+await import("${urls["ev-charge-monitor-panel.js"]}");
 // Two vehicles of one entry (Q10: one card per vehicle). Only the car runs a session.
 const hass = fakeHass({ mode, language, admin: q.get("admin") !== "0", history: true });
 const card0 = customElements.get("ev-charge-monitor-card");
-if (q.get("editor") || q.get("picker")) {
+const click = (root, sel) => root.querySelector(sel)?.click();
+const settle = () => new Promise((r) => setTimeout(r, 80));
+if (q.get("view") === "panel") {
+  // The panel as HA mounts it: full width, with hass and narrow (under 870 px).
+  document.body.style.padding = "0";
+  document.getElementById("note").remove();
+  const grid = document.getElementById("grid");
+  grid.style.display = "block";
+  const panel = document.createElement("ev-charge-monitor-panel");
+  panel.style.display = "block";
+  grid.append(panel);
+  panel.narrow = innerWidth < 870;
+  panel.hass = hass;
+  await settle();
+  const root = panel.shadowRoot;
+  if (q.get("filters")) click(root, ".toggle");
+  const exp = { tsv: 0, md: 1, csv: 2 }[q.get("export")];
+  if (exp !== undefined) { root.querySelectorAll(".btns button")[exp].click(); await settle(); }
+  if (q.get("open")) {
+    click(root, '[data-sid="' + CSS.escape(q.get("open")) + '"]');
+    if (q.get("delete")) { click(root, "dialog [data-act=delete]"); await settle(); }
+    document.activeElement?.blur?.();
+    const d = root.querySelector("dialog")?.getBoundingClientRect();
+    if (d) document.body.dataset.dialog = JSON.stringify([d.x, d.y + scrollY, d.width, d.height].map(Math.round));
+  }
+  document.body.dataset.rects = JSON.stringify([panel.getBoundingClientRect()].map((r) => [r.x, r.y + scrollY, r.width, r.height].map(Math.round)));
+} else if (q.get("editor") || q.get("picker")) {
   // Editor and picker are shown alone, in a box that stands in for the HA dialog.
   const box = document.createElement("div");
   box.id = "box";
@@ -168,6 +215,7 @@ if (q.get("editor") || q.get("picker")) {
   document.getElementById("grid").append(card);
   card.hass = hass;
 }
+if (q.get("view") !== "panel") {
 await new Promise((r) => setTimeout(r, 50)); // the fake calls resolve
 const cards = [...document.querySelectorAll("ev-charge-monitor-card")];
 const tabIndex = { sessions: 1, chart: 2, contract: 3 }[q.get("tab")];
@@ -187,6 +235,9 @@ document.body.dataset.rects = JSON.stringify([...document.querySelectorAll("ev-c
   const r = e.getBoundingClientRect();
   return [r.x, r.y + scrollY, r.width, r.height].map(Math.round);
 }));
+const dlg = cards[0]?.shadowRoot.querySelector("dialog")?.getBoundingClientRect();
+if (dlg) document.body.dataset.dialog = JSON.stringify([dlg.x, dlg.y + scrollY, dlg.width, dlg.height].map(Math.round));
+}
 </script></body></html>
 `;
 mkdirSync(out, { recursive: true });
