@@ -205,6 +205,7 @@ period. The contract values are not in diagnostics or logs.
 | Action | What it does |
 | --- | --- |
 | `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. Each row has a `meter` object at a meter location (`start` and `end` readings, `kwh`, `status`, `missing`), else `null`. |
+| `get_monthly_totals` | Returns, for each of the last `months` local months (1 to 36, default 12, the current month included), the sessions, energy and cost, in total and per location (also `other` and `unknown`). Optional `vehicle`. Each session counts in the month of its start, as in the month sensors; an implausible session does not count. A month with no session is listed with zeros. The values come from the recorder: if the recorder statistics are not available, the action fails (`recorder_unavailable`). See below. |
 | `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
 | `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy and cost statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
@@ -217,6 +218,18 @@ period. The contract values are not in diagnostics or logs.
 | `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. Each row has a `source`: `live`, `imported` or `manual`. |
 | `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. It can also move an imported session from `unknown` (see below). |
 
+### Monthly totals statistics
+
+For `get_monthly_totals`, the integration writes one more family of external statistics: for each
+vehicle and location pair (also `other` and `unknown`), three series: energy (kWh), cost and
+sessions. Example id: `ev_charge_monitor:start_<vehicle id>_<location id>_energy`. Each session
+gives one row in each series, at the hour of its start (UTC), with its full energy, its full cost
+and 1. In a time zone with a half-hour offset, a session in the first half hour of a month has its
+row at the next hour, so it stays in its month. These series are not for the Energy dashboard: use
+the location series. They are rebuilt from the stored sessions at each start, so if you delete them
+(Developer tools, Statistics), a restart brings them back. A session at a location that you removed
+still counts, under its location id.
+
 ### Who can use the actions
 
 Only an administrator can change sessions and readings. The edit actions (`import_sessions`,
@@ -224,7 +237,7 @@ Only an administrator can change sessions and readings. The edit actions (`impor
 `edit_meter_reading`, `delete_meter_reading`, `set_session_meter`, `match_meter_readings`) refuse a
 user that is not an administrator with an `Unauthorized` error, and change nothing. An automation
 or a script that runs on its own (no user) can still use them. The read actions (`get_sessions`,
-`export_meter_readings`) stay open to all users. The same rule applies to the dashboard
+`get_monthly_totals`, `export_meter_readings`) stay open to all users. The same rule applies to the dashboard
 entities that write: the **Register start reading** and **Register end reading** buttons, and the
 vehicle's **Last session cost** number.
 

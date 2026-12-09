@@ -418,6 +418,18 @@
         }
       }
     },
+    "get_monthly_totals": {
+      "name": "Obter totais mensais",
+      "description": "Devolve as sessões, a energia e o custo de cada mês, por local. Cada sessão conta no mês em que começa.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entrada da integração",
+          "description": "A entrada do EV Charge and Monitoring."
+        },
+        "vehicle": { "name": "Veículo", "description": "Só sessões deste veículo." },
+        "months": { "name": "Meses", "description": "Número de meses, com o mês atual (1 a 36, por omissão 12)." }
+      }
+    },
     "add_meter_reading": {
       "name": "Adicionar leitura do contador",
       "description": "Guarda uma leitura do contador próprio de um local.",
@@ -612,6 +624,7 @@
     "session_is_live": { "message": "Uma sessão ao vivo não pode ser apagada. Só sessões importadas e manuais." },
     "unknown_location": { "message": "Local desconhecido: {location}." },
     "end_before_start": { "message": "A data de fim é anterior à data de início." },
+    "recorder_unavailable": { "message": "As estatísticas do registo não estão disponíveis. Tente mais tarde." },
     "reading_below_previous": {
       "message": "A leitura é inferior à anterior. Marque \"Troca de contador\" se o contador foi substituído."
     },

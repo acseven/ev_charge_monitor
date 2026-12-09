@@ -197,11 +197,12 @@ async def test_unknown_user_refused(hass: HomeAssistant, zone, freezer) -> None:
 
 
 async def test_read_actions_open(hass: HomeAssistant, zone, freezer) -> None:
-    """get_sessions and export_meter_readings stay open to a read-only user."""
+    """get_sessions, get_monthly_totals and export_meter_readings stay open to a read-only user."""
     entry, _ = await _world(hass, zone, freezer)
     context = Context(user_id=await _user(hass, READ_ONLY))
     for name, data in (
         ("get_sessions", {}),
+        ("get_monthly_totals", {}),
         ("export_meter_readings", {"location": _device(hass, entry)}),
     ):
         await hass.services.async_call(

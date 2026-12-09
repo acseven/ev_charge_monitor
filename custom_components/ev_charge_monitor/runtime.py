@@ -271,7 +271,16 @@ class EvRuntime:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     def relocate(self, rec: StoredSession, location_id: str) -> None:
-        """Move a stored session; it is priced with today's price there (``price_today``)."""
+        """Move a stored session; it is priced with today's price there (``price_today``).
+
+        Its old start-family series are cleared here: the next ``backfill.async_write``
+        (each caller makes one) rebuilds them without it.
+        """
+        old = backfill.start_location(rec)
+        backfill.async_clear(
+            self.hass,
+            [backfill.start_id(rec.vehicle_id, old, q) for q in backfill.START_QUANTITIES],
+        )
         s = rec.session
         s.location_id = location_id
         if SessionFlag.COST_CORRECTED in s.flags:

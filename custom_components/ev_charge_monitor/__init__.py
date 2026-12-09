@@ -97,6 +97,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvConfigEntry) -> None:
 
 
 async def _async_rebuild(runtime: EvRuntime) -> None:
+    # Start family (N2): its row hour depends on the time zone, so a zone change would leave
+    # the old row next to the new one. Cleared first; the write rebuilds it (FIFO in the recorder).
+    ids = runtime.store.statistics | set(statistic_ids(runtime.entry))
+    async_clear(runtime.hass, sorted(i for i in ids if i.startswith(f"{DOMAIN}:start_")))
     async_write(runtime)
 
 
