@@ -1,0 +1,333 @@
+<title>EV Charge Monitor cards</title>
+<meta name="claude:search" content="Clickable prototype of Home Assistant dashboard cards for an EV charging monitor, run on sample data. Pick a layout, a session action style, a chart and where the card lives, then copy one short line with the picks. Also shows a history panel sketch, the native-cards dashboard YAML and the design notes. Looks like an engineering datasheet with live card previews.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design review sheet for one founder
+   IDEA an engineering datasheet: exact panels, one cobalt strip, picks as part numbers
+   PICTURE the three live card variants side by side, real cards on sample data
+   COLOUR white ground, black ink, cobalt #1240e0 strip and picks, pale #eef2ff zones
+   TYPE Space Grotesk 600 display + Inter text
+   LAYOUT strip with pick line; choice table; cards in three columns (one on a phone); log, panel, files */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mute:light-dark(#5a6072,#9aa1b8);--rule:light-dark(#d6dbe8,#262c40);--zone:light-dark(#eef2ff,#131a30);--co:#1240e0;--co2:light-dark(#1240e0,#7f9bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:20px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:77.5rem;margin:0 auto}
+.strip{background:var(--co);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 18px)}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font:600 clamp(26px,4vw,40px)/1.05 "Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;margin:0}
+.strip p{margin:4px 0 0;opacity:.85}
+.pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pick output{font:600 22px "Space Grotesk",monospace;background:#fff;color:var(--co);padding:6px 12px;border-radius:6px;user-select:all;white-space:nowrap}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;padding:8px 14px;min-height:40px}
+.btn:hover{border-color:var(--co2)}.btn:focus-visible,.opt:focus-visible{outline:2px solid var(--co2);outline-offset:2px}
+.strip .btn{background:#fff;color:var(--co);border-color:#fff;font-weight:600}
+.small{font-size:13px;color:var(--mute)}.strip .small{color:#fff;opacity:.85}
+h2{font:600 20px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 10px}
+.choices{display:grid;gap:0;border-top:1px solid var(--rule)}
+.ch{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--rule);align-items:start}
+.ch b{font-family:"Space Grotesk",sans-serif}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opt{border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;padding:6px 10px;text-align:left;min-height:40px;max-width:340px}
+.opt[aria-pressed=true]{border-color:var(--co2);background:var(--zone);box-shadow:inset 0 0 0 1px var(--co2)}
+.opt i{font-style:normal;font-weight:600;color:var(--co2);margin-right:6px}.opt em{font-style:normal;font-size:12px;color:var(--mute);margin-left:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px}
+.tools label{display:flex;gap:6px;align-items:center}
+.canvas{border-radius:10px;padding:16px;--primary-color:#03a9f4;--accent-color:#f90;--card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#727272;--secondary-background-color:#f2f4f7;--divider-color:#e0e0e0;--error-color:#d93f2f;--success-color:#43a047;--warning-color:#fa0;--info-color:#039be5;background:#fafafa}
+.canvas.dark{--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--secondary-background-color:#2a2a2a;--divider-color:#3a3a3a;background:#111}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+.col{display:flex;flex-direction:column;gap:8px}
+.col header{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--primary-text-color)}
+.col header b{font-family:"Space Grotesk",sans-serif}
+.col.on ev-charge-monitor-card{outline:3px solid var(--co);outline-offset:3px;border-radius:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.log{background:var(--zone);border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace;min-height:120px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.panel{background:var(--zone);border-radius:10px;padding:14px}
+.panel .tools select,.panel .tools input{font:inherit;font-size:16px;padding:6px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-weight:600;color:var(--mute)}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.tabs .btn[aria-selected=true]{border-color:var(--co2);background:var(--zone);font-weight:600}
+pre.file{background:var(--zone);border-radius:8px;padding:12px;font:12.5px/1.5 ui-monospace,monospace;overflow:auto;max-height:520px;margin:8px 0 0}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.ch{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+
+<div class="band strip"><div class="wrap">
+  <div><h1>EV Charge Monitor cards</h1><p>R37 prototype on sample data. Pick per item, then send the line.</p></div>
+  <div><div class="pick"><output id="line">R37</output><button class="btn" id="copy">Copy</button></div>
+  <div class="small" id="copied" aria-live="polite">If Copy is blocked, select the line.</div></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+  <h2>Choice items</h2>
+  <div class="choices" id="choices"></div>
+</div></div>
+
+<div class="band" style="padding-block:0 20px"><div class="wrap">
+  <div class="tools">
+    <label>Language <select id="lang"><option value="en">English</option><option value="pt">Português</option></select></label>
+    <label>Card theme <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label><input type="checkbox" id="charging" checked> Car charging</label>
+    <span class="small">Click a session row to set its cost, accept it or type readings.</span>
+  </div>
+  <div class="canvas" id="canvas"><div class="cards" id="cards"></div></div>
+</div></div>
+
+<div class="band"><div class="wrap two">
+  <div><h2>Action calls</h2><p class="small">What the card sends to Home Assistant. Here a fake <code>callService</code> answers from the sample data.</p><pre class="log" id="log"></pre></div>
+  <div><h2>Panel sketch: Carregamentos</h2>
+    <div class="panel">
+      <div class="tools">
+        <select id="fLoc" aria-label="Location"></select>
+        <select id="fSrc" aria-label="Source"><option value="">All sources</option><option>live</option><option>imported</option><option>manual</option></select>
+        <input type="month" id="fMonth" aria-label="Month">
+        <button class="btn" id="export">Export TSV</button>
+      </div>
+      <div class="scroll" style="max-height:300px;overflow:auto"><table><thead><tr><th>Start</th><th>Location</th><th class="n">kWh</th><th class="n">Cost</th><th>Source</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+      <p class="small" id="ptotal"></p>
+      <pre class="file" id="tsv" hidden></pre>
+    </div></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+  <h2>Files</h2>
+  <div class="tabs" role="tablist">
+    <button class="btn" role="tab" id="tabYaml" aria-selected="true">dashboard-native.yaml</button>
+    <button class="btn" role="tab" id="tabNotes" aria-selected="false">NOTES.md</button>
+    <button class="btn" id="copyFile">Copy file</button><span class="small" id="fileMsg" aria-live="polite"></span>
+  </div>
+  <pre class="file" id="file"></pre>
+  <p class="small">Sample data only: a car, a home and an office location, invented sessions.</p>
+</div></div>
+
+<script type="text/plain" id="srcYaml">@@YAML@@</script>
+<script type="text/plain" id="srcNotes">@@NOTES@@</script>
+<script>
+@@CARD@@
+</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+// ---------------------------------------------------------------- choice items
+const CHOICES = [
+  { id: 1, name: "Card layout", key: "layout", opts: [["A", "Compact", "compact"], ["B", "Detailed", "detailed"], ["C", "Sessions first", "sessions"]], rec: "B" },
+  { id: 2, name: "Session actions", key: "actions", opts: [["A", "Inline form under the row", "inline"], ["B", "Dialog over the card", "dialog"]], rec: "A" },
+  { id: 3, name: "Monthly chart", key: "chart", opts: [["A", "Energy bars", "energy"], ["B", "Stacked per location", "location"], ["C", "Energy + cost line", "cost"]], rec: "B" },
+  { id: 4, name: "Where the card lives", opts: [["A", "Separate HACS Dashboard repo"], ["B", "This repo, served by the integration"]], rec: "B" },
+];
+const picks = { ...Object.fromEntries(CHOICES.map((c) => [c.id, c.rec])), ...(store.get("r37picks") || {}) };
+const val = (id) => CHOICES[id - 1].opts.find((o) => o[0] === picks[id])?.[2];
+
+function drawChoices() {
+  $("choices").innerHTML = CHOICES.map((c) => `<div class="ch"><div><b>${c.id}. ${esc(c.name)}</b><div class="small">Recommended: ${c.rec}</div></div>
+    <div class="opts">${c.opts.map(([k, label]) => `<button class="opt" data-c="${c.id}" data-k="${k}" aria-pressed="${picks[c.id] === k}"><i>${c.id}${k}</i>${esc(label)}${c.rec === k ? "<em>recommended</em>" : ""}</button>`).join("")}</div></div>`).join("");
+  $("line").textContent = "R37 " + CHOICES.map((c) => c.id + picks[c.id]).join(" ");
+}
+$("choices").addEventListener("click", (e) => {
+  const b = e.target.closest(".opt");
+  if (!b) return;
+  picks[b.dataset.c] = b.dataset.k;
+  store.set("r37picks", picks);
+  drawChoices();
+  drawCards();
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("line").textContent); $("copied").textContent = "Copied: " + $("line").textContent; }
+  catch { getSelection().selectAllChildren($("line")); $("copied").textContent = "Copy is blocked here: the line is selected, press Cmd+C or Ctrl+C."; }
+});
+
+// ---------------------------------------------------------------- sample sessions
+let seed = 37;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const PLACES = { home: ["Home", 0.1612], office: ["Office", 0.21], other: ["Other / public", 0.49] };
+const sessions = [];
+const pad = (n) => String(n).padStart(2, "0");
+function add(y, m, d, h, place, kwh, extra = {}) {
+  const start = new Date(y, m, d, h, Math.floor(rnd() * 60));
+  const kw = place === "other" ? 50 : place === "office" ? 7.2 : 3.6;
+  const end = new Date(start.getTime() + (kwh / kw) * 3600e3 * 1.08);
+  const [name, price] = PLACES[place];
+  sessions.push({
+    session_id: `s${y}${pad(m + 1)}${pad(d)}${pad(h)}`, vehicle: "Car", start: start.toISOString(), end: end.toISOString(),
+    energy_kwh: Math.round(kwh * 1000) / 1000, soc_start: 30, soc_end: Math.min(100, 30 + Math.round(kwh * 1.6)),
+    location_id: place, location: name, tariff_split: {}, cost: Math.round(kwh * price * 100) / 100, currency: "EUR",
+    energy_source: "power", gaps_min: 0, flags: [], source: m < 4 ? "imported" : "live", ...extra,
+  });
+}
+const NOW = new Date(); // the sample year ends today
+for (let i = 11; i >= 1; i--) {
+  const d0 = new Date(NOW.getFullYear(), NOW.getMonth() - i, 1);
+  const n = 5 + Math.floor(rnd() * 4);
+  for (let k = 0; k < n; k++) {
+    const r = rnd(), place = r < 0.6 ? "home" : r < 0.88 ? "office" : "other";
+    add(d0.getFullYear(), d0.getMonth(), 1 + Math.floor(((k + rnd()) * 27) / n), place === "home" ? 21 : place === "office" ? 9 : 14, place, place === "other" ? 18 + rnd() * 25 : 6 + rnd() * 26);
+  }
+}
+const Y = NOW.getFullYear(), M = NOW.getMonth(), D = Math.max(NOW.getDate(), 8);
+add(Y, M, D - 7, 21, "home", 22.4);
+add(Y, M, D - 6, 9, "office", 14.8);
+add(Y, M, D - 4, 21, "home", 18.1, { flags: ["cost_corrected"], cost: 2.5 });
+add(Y, M, D - 3, 14, "other", 41.6, { source: "imported", flags: ["imported", "implausible"] });
+add(Y, M, D - 2, 9, "office", 11.3);
+add(Y, M, D - 1, 21, "home", 9.7, { source: "manual", flags: ["manual"], energy_source: "manual" });
+sessions.sort((a, b) => a.start.localeCompare(b.start));
+const toComplete = [D - 6, D - 2].map((d) => `s${Y}${pad(M + 1)}${pad(d)}09`);
+
+// ---------------------------------------------------------------- fake hass
+const counts = (s) => !s.flags.includes("implausible");
+let eventTick = 0;
+function buildHass(lang, charging) {
+  const month = sessions.filter((s) => counts(s) && new Date(s.start).getMonth() === M && new Date(s.start).getFullYear() === Y);
+  const sum = (arr, k) => Math.round(arr.reduce((a, s) => a + (s[k] || 0), 0) * 100) / 100;
+  const at = (p) => month.filter((s) => s.location_id === p);
+  const periodStart = new Date(Y, M - 9, 1), periodEnd = new Date(Y + 1, M - 9, 1);
+  const V = [ // [domain, translation_key, entity id suffix, state, attributes]
+    ["binary_sensor", "charging", "charging", charging ? "on" : "off"],
+    ["sensor", "session_energy", "session_energy", charging ? "8.42" : "0"],
+    ["sensor", "session_cost", "session_cost", charging ? "1.36" : "0"],
+    ["sensor", "session_duration", "session_duration", charging ? "142" : "0"],
+    ["sensor", "session_soc_gained", "session_soc_gained", charging ? "13" : "0"],
+    ["sensor", "charge_eta", "charge_eta", charging ? new Date(Date.now() + 95 * 60e3).toISOString() : "unknown"],
+    ["sensor", "last_session_end", "last_session_end", sessions.at(-1).end],
+    ["sensor", "month_energy", "energy_this_month", String(sum(month, "energy_kwh"))],
+    ["sensor", "month_cost", "cost_this_month", String(sum(month, "cost"))],
+    ["sensor", "contract_km_used", "contract_km_used", "14820", { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), year_start_estimated: false }],
+    ["sensor", "contract_km_left", "contract_km_left", "5180"],
+    ["sensor", "contract_km_forecast_90d", "contract_km_forecast_90_day_pace", "21350"],
+    ["sensor", "contract_excess_km", "forecast_excess_km", "1350"],
+    ["sensor", "contract_excess_cost", "forecast_excess_cost", "108"],
+    ["sensor", "contract_max_km_day", "max_km_per_day", "63"],
+    ["event", "session", "session", String(eventTick)],
+  ];
+  const L = (p) => [
+    ["sensor", "location_month_energy", "energy_this_month", String(sum(at(p), "energy_kwh"))],
+    ["sensor", "location_month_cost", "cost_this_month", String(sum(at(p), "cost"))],
+    ["sensor", "location_month_sessions", "sessions_this_month", String(at(p).length)],
+  ];
+  const meter = [
+    ["sensor", "meter_month_energy", "meter_energy_this_month", String(Math.round(sum(at("office"), "energy_kwh") * 107) / 100)],
+    ["sensor", "meter_month_losses", "losses_this_month", "6.8"],
+    ["sensor", "meter_divergent", "divergent_sessions_this_month", "1"],
+    ["sensor", "meter_to_complete", "sessions_to_complete", String(toComplete.length), { session_ids: [...toComplete] }],
+  ];
+  const hass = { states: {}, entities: {}, devices: {}, config: { currency: "EUR" }, language: lang, locale: { language: lang }, callService };
+  const dev = (id, name, list) => {
+    hass.devices[id] = { id, name, config_entries: ["entry_sample"] };
+    for (const [d, tk, suffix, state, attributes = {}] of list) {
+      const entity_id = `${d}.${name.toLowerCase()}_${suffix}`;
+      hass.entities[entity_id] = { entity_id, device_id: id, platform: "ev_charge_monitor", translation_key: tk };
+      hass.states[entity_id] = { entity_id, state, attributes };
+    }
+  };
+  dev("dev_car", "Car", V);
+  dev("dev_home", "Home", L("home"));
+  dev("dev_office", "Office", [...L("office"), ...meter]);
+  return hass;
+}
+
+async function callService(domain, service, data) {
+  const shown = { ...data };
+  delete shown.config_entry_id;
+  $("log").textContent = `${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(shown)}\n` + $("log").textContent;
+  await new Promise((r) => setTimeout(r, 150));
+  const s = sessions.find((x) => x.session_id === data.session_id);
+  if (service === "get_sessions") {
+    const rows = sessions.filter((x) => !data.start || x.start.slice(0, 10) >= data.start);
+    const counted = rows.filter(counts);
+    return { response: { sessions: rows, totals: { sessions: counted.length, energy_kwh: counted.reduce((a, x) => a + x.energy_kwh, 0), cost: counted.reduce((a, x) => a + x.cost, 0), currency: "EUR" } } };
+  }
+  if (!s) throw new Error("Session not found");
+  if (service === "set_session_cost") { s.cost = data.cost; if (!s.flags.includes("cost_corrected")) s.flags.push("cost_corrected"); }
+  if (service === "accept_session") { s.flags = s.flags.filter((f) => f !== "implausible").concat("confirmed"); }
+  if (service === "set_session_meter") { const i = toComplete.indexOf(s.session_id); if (i >= 0) toComplete.splice(i, 1); }
+  eventTick++; // preview only: makes every variant fetch again
+  setTimeout(push, 0);
+  return { response: null };
+}
+
+// ---------------------------------------------------------------- cards
+const LAYOUTS = CHOICES[0].opts;
+function drawCards() {
+  $("cards").innerHTML = LAYOUTS.map(([k, label]) => `<div class="col ${picks[1] === k ? "on" : ""}"><header><b>1${k} ${esc(label)}</b>
+    <button class="btn" data-pick="${k}" aria-pressed="${picks[1] === k}">${picks[1] === k ? "Picked" : "Pick 1" + k}</button></header></div>`).join("");
+  [...$("cards").children].forEach((col, i) => {
+    const card = document.createElement("ev-charge-monitor-card");
+    card.setConfig({ device_id: "dev_car", layout: LAYOUTS[i][2], actions: val(2), chart: val(3), sessions: 5 });
+    col.append(card);
+  });
+  push();
+}
+$("cards").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pick]");
+  if (!b) return;
+  picks[1] = b.dataset.pick;
+  store.set("r37picks", picks);
+  drawChoices();
+  drawCards();
+});
+function push() {
+  const hass = buildHass($("lang").value, $("charging").checked);
+  document.querySelectorAll("ev-charge-monitor-card").forEach((c) => (c.hass = hass));
+  drawPanel();
+}
+$("lang").addEventListener("change", push);
+$("charging").addEventListener("change", push);
+$("theme").addEventListener("change", () => $("canvas").classList.toggle("dark", $("theme").value === "dark"));
+const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+$("theme").value = dark ? "dark" : "light";
+$("canvas").classList.toggle("dark", dark);
+
+// ---------------------------------------------------------------- panel sketch
+$("fLoc").innerHTML = `<option value="">All locations</option>` + Object.entries(PLACES).map(([k, [n]]) => `<option value="${k}">${esc(n)}</option>`).join("");
+const money = (v) => v.toLocaleString("en", { style: "currency", currency: "EUR" });
+function filtered() {
+  return sessions.filter((s) => (!$("fLoc").value || s.location_id === $("fLoc").value) && (!$("fSrc").value || s.source === $("fSrc").value) && (!$("fMonth").value || s.start.slice(0, 7) === $("fMonth").value)).slice().reverse();
+}
+function drawPanel() {
+  const rows = filtered();
+  $("rows").innerHTML = rows.map((s) => `<tr><td>${new Date(s.start).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(s.location)}</td>
+    <td class="n">${s.energy_kwh.toFixed(1)}</td><td class="n">${money(s.cost)}</td><td>${esc(s.source)}${s.flags.includes("implausible") ? " · implausible" : ""}</td>
+    <td><button class="btn" data-edit="${esc(s.session_id)}" style="min-height:32px;padding:2px 10px">Edit</button></td></tr>`).join("");
+  const c = rows.filter(counts);
+  $("ptotal").textContent = `${c.length} sessions counted · ${c.reduce((a, s) => a + s.energy_kwh, 0).toFixed(1)} kWh · ${money(c.reduce((a, s) => a + s.cost, 0))}`;
+}
+["fLoc", "fSrc", "fMonth"].forEach((id) => $(id).addEventListener("change", drawPanel));
+$("rows").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-edit]");
+  if (b) $("log").textContent = `panel sketch: edit ${b.dataset.edit} opens the same form as the card\n` + $("log").textContent;
+});
+$("export").addEventListener("click", () => {
+  const rows = filtered().reverse();
+  $("tsv").hidden = false;
+  $("tsv").textContent = ["start\tend\tlocation\tenergy_kwh\tcost\tsource", ...rows.map((s) => [s.start, s.end, s.location, s.energy_kwh, s.cost, s.source].join("\t"))].join("\n");
+});
+
+// ---------------------------------------------------------------- files
+let tab = "Yaml";
+function drawFile() {
+  $("file").textContent = $("src" + tab).textContent.trim();
+  $("tabYaml").setAttribute("aria-selected", tab === "Yaml");
+  $("tabNotes").setAttribute("aria-selected", tab === "Notes");
+}
+$("tabYaml").addEventListener("click", () => { tab = "Yaml"; drawFile(); });
+$("tabNotes").addEventListener("click", () => { tab = "Notes"; drawFile(); });
+$("copyFile").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("file").textContent); $("fileMsg").textContent = "Copied."; }
+  catch { getSelection().selectAllChildren($("file")); $("fileMsg").textContent = "Copy is blocked here: the file is selected."; }
+});
+
+drawChoices();
+drawCards();
+drawFile();
+}
+</script>

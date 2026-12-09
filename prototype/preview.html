@@ -1,0 +1,1081 @@
+<title>EV Charge Monitor cards</title>
+<meta name="claude:search" content="Clickable prototype of Home Assistant dashboard cards for an EV charging monitor, run on sample data. Pick a layout, a session action style, a chart and where the card lives, then copy one short line with the picks. Also shows a history panel sketch, the native-cards dashboard YAML and the design notes. Looks like an engineering datasheet with live card previews.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design review sheet for one founder
+   IDEA an engineering datasheet: exact panels, one cobalt strip, picks as part numbers
+   PICTURE the three live card variants side by side, real cards on sample data
+   COLOUR white ground, black ink, cobalt #1240e0 strip and picks, pale #eef2ff zones
+   TYPE Space Grotesk 600 display + Inter text
+   LAYOUT strip with pick line; choice table; cards in three columns (one on a phone); log, panel, files */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mute:light-dark(#5a6072,#9aa1b8);--rule:light-dark(#d6dbe8,#262c40);--zone:light-dark(#eef2ff,#131a30);--co:#1240e0;--co2:light-dark(#1240e0,#7f9bff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:20px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:77.5rem;margin:0 auto}
+.strip{background:var(--co);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 18px)}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font:600 clamp(26px,4vw,40px)/1.05 "Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;margin:0}
+.strip p{margin:4px 0 0;opacity:.85}
+.pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pick output{font:600 22px "Space Grotesk",monospace;background:#fff;color:var(--co);padding:6px 12px;border-radius:6px;user-select:all;white-space:nowrap}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;padding:8px 14px;min-height:40px}
+.btn:hover{border-color:var(--co2)}.btn:focus-visible,.opt:focus-visible{outline:2px solid var(--co2);outline-offset:2px}
+.strip .btn{background:#fff;color:var(--co);border-color:#fff;font-weight:600}
+.small{font-size:13px;color:var(--mute)}.strip .small{color:#fff;opacity:.85}
+h2{font:600 20px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 10px}
+.choices{display:grid;gap:0;border-top:1px solid var(--rule)}
+.ch{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--rule);align-items:start}
+.ch b{font-family:"Space Grotesk",sans-serif}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opt{border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;padding:6px 10px;text-align:left;min-height:40px;max-width:340px}
+.opt[aria-pressed=true]{border-color:var(--co2);background:var(--zone);box-shadow:inset 0 0 0 1px var(--co2)}
+.opt i{font-style:normal;font-weight:600;color:var(--co2);margin-right:6px}.opt em{font-style:normal;font-size:12px;color:var(--mute);margin-left:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px}
+.tools label{display:flex;gap:6px;align-items:center}
+.canvas{border-radius:10px;padding:16px;--primary-color:#03a9f4;--accent-color:#f90;--card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#727272;--secondary-background-color:#f2f4f7;--divider-color:#e0e0e0;--error-color:#d93f2f;--success-color:#43a047;--warning-color:#fa0;--info-color:#039be5;background:#fafafa}
+.canvas.dark{--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--secondary-background-color:#2a2a2a;--divider-color:#3a3a3a;background:#111}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+.col{display:flex;flex-direction:column;gap:8px}
+.col header{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--primary-text-color)}
+.col header b{font-family:"Space Grotesk",sans-serif}
+.col.on ev-charge-monitor-card{outline:3px solid var(--co);outline-offset:3px;border-radius:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.log{background:var(--zone);border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace;min-height:120px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.panel{background:var(--zone);border-radius:10px;padding:14px}
+.panel .tools select,.panel .tools input{font:inherit;font-size:16px;padding:6px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-weight:600;color:var(--mute)}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.tabs .btn[aria-selected=true]{border-color:var(--co2);background:var(--zone);font-weight:600}
+pre.file{background:var(--zone);border-radius:8px;padding:12px;font:12.5px/1.5 ui-monospace,monospace;overflow:auto;max-height:520px;margin:8px 0 0}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.ch{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+
+<div class="band strip"><div class="wrap">
+  <div><h1>EV Charge Monitor cards</h1><p>R37 prototype on sample data. Pick per item, then send the line.</p></div>
+  <div><div class="pick"><output id="line">R37</output><button class="btn" id="copy">Copy</button></div>
+  <div class="small" id="copied" aria-live="polite">If Copy is blocked, select the line.</div></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+  <h2>Choice items</h2>
+  <div class="choices" id="choices"></div>
+</div></div>
+
+<div class="band" style="padding-block:0 20px"><div class="wrap">
+  <div class="tools">
+    <label>Language <select id="lang"><option value="en">English</option><option value="pt">Português</option></select></label>
+    <label>Card theme <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label><input type="checkbox" id="charging" checked> Car charging</label>
+    <span class="small">Click a session row to set its cost, accept it or type readings.</span>
+  </div>
+  <div class="canvas" id="canvas"><div class="cards" id="cards"></div></div>
+</div></div>
+
+<div class="band"><div class="wrap two">
+  <div><h2>Action calls</h2><p class="small">What the card sends to Home Assistant. Here a fake <code>callService</code> answers from the sample data.</p><pre class="log" id="log"></pre></div>
+  <div><h2>Panel sketch: Carregamentos</h2>
+    <div class="panel">
+      <div class="tools">
+        <select id="fLoc" aria-label="Location"></select>
+        <select id="fSrc" aria-label="Source"><option value="">All sources</option><option>live</option><option>imported</option><option>manual</option></select>
+        <input type="month" id="fMonth" aria-label="Month">
+        <button class="btn" id="export">Export TSV</button>
+      </div>
+      <div class="scroll" style="max-height:300px;overflow:auto"><table><thead><tr><th>Start</th><th>Location</th><th class="n">kWh</th><th class="n">Cost</th><th>Source</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+      <p class="small" id="ptotal"></p>
+      <pre class="file" id="tsv" hidden></pre>
+    </div></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+  <h2>Files</h2>
+  <div class="tabs" role="tablist">
+    <button class="btn" role="tab" id="tabYaml" aria-selected="true">dashboard-native.yaml</button>
+    <button class="btn" role="tab" id="tabNotes" aria-selected="false">NOTES.md</button>
+    <button class="btn" id="copyFile">Copy file</button><span class="small" id="fileMsg" aria-live="polite"></span>
+  </div>
+  <pre class="file" id="file"></pre>
+  <p class="small">Sample data only: a car, a home and an office location, invented sessions.</p>
+</div></div>
+
+<script type="text/plain" id="srcYaml"># EV Charge Monitor: example dashboard with built-in cards only (R37, P1).
+# Generic ids: a vehicle device named "Car", locations "Home" (no meter) and "Office"
+# (own meter). Rename the ids to yours. Paste in a dashboard's raw configuration editor.
+#
+# Placeholders to fill:
+#   <vehicle_id>, <location_id>   subentry ids, for the external statistics
+#   <config_entry_id>, <office_device_id>   in the scripts at the end of this file
+#
+# Limits that only a custom card can fix:
+#   - No list of sessions: get_sessions returns a response, and no built-in card shows one.
+#     Only the last session is shown (attributes of the Session event entity).
+#   - No action per session: accept_session and set_session_cost need a session id, typed
+#     into a helper by hand. Built-in cards have no form; helpers and scripts stand in.
+#   - "To complete" shows the session ids, not the date, place or energy of each session.
+#   - The km limit is not a sensor: the gauge maximum is typed here and goes stale.
+#   - Monthly charts need the subentry ids of the external statistics, typed here.
+#   - One language: titles are written en / pt, entity names follow the HA language.
+
+title: EV
+views:
+  - title: Charging / Carregamentos
+    path: ev
+    type: sections
+    max_columns: 3
+    sections:
+      # ---------------------------------------------------------------- current session
+      - type: grid
+        cards:
+          - type: heading
+            heading: Current session / Sessão atual
+          - type: tile
+            entity: binary_sensor.car_charging
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.car_charging
+                state: "on"
+            card:
+              type: entities
+              entities:
+                - sensor.car_session_energy
+                - sensor.car_session_cost
+                - sensor.car_session_duration
+                - sensor.car_session_soc_gained
+                - sensor.car_charge_eta
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.car_charging
+                state_not: "on"
+            card:
+              type: markdown
+              content: >-
+                {% set e = 'event.car_session' %}
+                **Last session / Última sessão**: {{ state_attr(e, 'location') }} ·
+                {{ state_attr(e, 'energy_kwh') }} kWh ·
+                {{ state_attr(e, 'cost') }} {{ state_attr(e, 'currency') }} ·
+                {{ state_attr(e, 'duration_min') }} min ·
+                SoC +{{ state_attr(e, 'soc_gained') }} %
+          - type: tile
+            entity: sensor.car_source_status
+
+      # ---------------------------------------------------------------- this month
+      - type: grid
+        cards:
+          - type: heading
+            heading: This month / Este mês
+          - type: tile
+            entity: sensor.car_energy_this_month
+          - type: tile
+            entity: sensor.car_cost_this_month
+          - type: entities
+            title: Per location / Por local
+            entities:
+              - type: section
+                label: Home
+              - sensor.home_energy_this_month
+              - sensor.home_cost_this_month
+              - sensor.home_sessions_this_month
+              - type: section
+                label: Office
+              - sensor.office_energy_this_month
+              - sensor.office_cost_this_month
+              - sensor.office_sessions_this_month
+              - sensor.office_meter_energy_this_month
+              - sensor.office_losses_this_month
+              - sensor.office_divergent_sessions_this_month
+          - type: statistics-graph
+            title: Monthly energy per location / Energia mensal por local
+            chart_type: bar
+            period: month
+            days_to_show: 365
+            stat_types: [change]
+            entities:
+              - ev_charge_monitor:location_<location_id>_energy
+
+      # ---------------------------------------------------------------- contract
+      - type: grid
+        cards:
+          - type: heading
+            heading: Contract / Contrato
+          - type: gauge
+            entity: sensor.car_contract_km_used
+            min: 0
+            max: 20000 # km limit of the contract year: not a sensor, type it
+            needle: true
+          - type: entities
+            entities:
+              - sensor.car_contract_km_left
+              - sensor.car_contract_km_forecast_90_day_pace
+              - sensor.car_forecast_excess_km
+              - sensor.car_forecast_excess_cost
+              - sensor.car_max_km_per_day
+
+      # ---------------------------------------------------------------- meter
+      - type: grid
+        cards:
+          - type: heading
+            heading: Meter readings / Leituras do contador
+          - type: conditional
+            conditions:
+              - condition: numeric_state
+                entity: sensor.office_sessions_to_complete
+                above: 0
+            card:
+              type: markdown
+              content: >-
+                **To complete / Por completar**:
+                {{ states('sensor.office_sessions_to_complete') }}
+                {% for id in state_attr('sensor.office_sessions_to_complete', 'session_ids') or [] %}
+                - `{{ id }}`
+                {% endfor %}
+          - type: entities
+            title: Office meter / Contador
+            entities:
+              - number.office_meter_reading
+              - button.office_register_start_reading
+              - button.office_register_end_reading
+
+      # ---------------------------------------------------------------- actions
+      - type: grid
+        cards:
+          - type: heading
+            heading: Actions / Ações
+          - type: entities
+            title: Last session cost / Custo da última sessão
+            entities:
+              - number.car_last_session_cost
+          - type: entities
+            title: One session / Uma sessão
+            entities:
+              - input_text.ev_session_id
+              - input_number.ev_session_cost
+              - type: button
+                name: Set cost / Definir custo
+                action_name: Run
+                tap_action:
+                  action: perform-action
+                  perform_action: script.ev_set_session_cost
+              - type: button
+                name: Accept session / Aceitar sessão
+                action_name: Run
+                tap_action:
+                  action: perform-action
+                  perform_action: script.ev_accept_session
+                  confirmation:
+                    text: Accept this session? / Aceitar esta sessão?
+          - type: entities
+            title: Add meter reading / Adicionar leitura
+            entities:
+              - input_select.ev_reading_kind
+              - input_number.ev_reading
+              - type: button
+                name: Add reading / Adicionar leitura
+                action_name: Run
+                tap_action:
+                  action: perform-action
+                  perform_action: script.ev_add_meter_reading
+
+# ------------------------------------------------------------------------------------------
+# Helpers and scripts for the "Actions" section (configuration.yaml, or create them in the UI).
+#
+# input_text:
+#   ev_session_id: {name: Session id / Id da sessão}
+# input_number:
+#   ev_session_cost: {name: Cost / Custo, min: 0, max: 1000, step: 0.01, mode: box}
+#   ev_reading: {name: Reading / Leitura, min: 0, max: 999999, step: 0.1, mode: box, unit_of_measurement: kWh}
+# input_select:
+#   ev_reading_kind: {name: Kind / Tipo, options: [end, start, standalone]}
+# script:
+#   ev_set_session_cost:
+#     sequence:
+#       - action: ev_charge_monitor.set_session_cost
+#         data:
+#           config_entry_id: <config_entry_id>
+#           session_id: "{{ states('input_text.ev_session_id') }}"
+#           cost: "{{ states('input_number.ev_session_cost') | float }}"
+#   ev_accept_session:
+#     sequence:
+#       - action: ev_charge_monitor.accept_session
+#         data:
+#           config_entry_id: <config_entry_id>
+#           session_id: "{{ states('input_text.ev_session_id') }}"
+#   ev_add_meter_reading:
+#     sequence:
+#       - action: ev_charge_monitor.add_meter_reading
+#         data:
+#           config_entry_id: <config_entry_id>
+#           location: <office_device_id>
+#           kind: "{{ states('input_select.ev_reading_kind') }}"
+#           value_kwh: "{{ states('input_number.ev_reading') | float }}"
+</script>
+<script type="text/plain" id="srcNotes"># R37 prototype: Lovelace cards
+
+Files: `dashboard-native.yaml` (P1, built-in cards only), `card/ev-charge-monitor-card.js`
+(P2, one vanilla JS file), `preview.html` (P3/P4, self-contained, fixtures only; rebuild with
+`python3 prototype/build_preview.py` after a change to the card, the YAML or this file).
+
+## Choice items
+
+The preview shows the pick of each item and copies one line, for example `R37 1B 2A 3B 4B`.
+
+| ID | Item | A | B | C | Recommendation |
+|---|---|---|---|---|---|
+| 1 | Card layout | Compact: status strip, month strip, 3 sessions | Detailed: current session, this month per location, contract, chart, sessions | Sessions first: long session list, then the chart | **B** as the default; A and C stay as `layout:` options |
+| 2 | Session actions (set cost, accept, readings) | Inline: the row opens a form under it | Dialog: a form over the card | | **A**: no lost context, works on a phone |
+| 3 | Monthly chart | Energy bars | Energy bars stacked per location | Energy bars + cost line | **B**: same colours as "this month" per location |
+| 4 | Where the card lives | Separate HACS "Dashboard" repo | This repo: the integration serves the JS and adds it as a frontend module | | **B**: one install, the card and the actions change together |
+
+## What the card needs from the integration
+
+| ID | Need | Today | Proposal |
+|---|---|---|---|
+| N1 | Config entry id for the actions | Found from the vehicle device (`config_entries`) | None |
+| N2 | Monthly totals for 12 months | `get_sessions` for 12 months, grouped in the browser | Check: recorder `statistics_during_period` on the vehicle external statistic (id from the device identifier); else a websocket command with month totals |
+| N3 | Meter mark and readings of a session (verified / divergent / accepted) | Not in `get_sessions` rows | Add `meter: {start, end, mark}` to each row; then the card can offer "Accept" for a divergent session (`set_session_meter accept`) |
+| N4 | Km limit of the period | Card computes used + left | Attribute `limit` on Contract km used |
+| N5 | Which reading is missing for a session to complete | Only `session_ids` | Attribute `missing: {session_id: start or end}` |
+| N6 | Location id of a location device | Card matches location by name | Attribute `location_id` on the location sensors |
+
+Refresh: the card fetches again when the Session event entity changes state. No polling.
+
+## Open questions for the founder
+
+1. Item 4: separate repo or this repo? (Recommendation B.)
+2. Side panel "Carregamentos" (sketch in the preview): build it in v0.3, or later on top of the
+   card's session list?
+3. N2 to N6: add them in v0.3 with the card, or leave the card on today's data?
+</script>
+<script>
+// EV Charge Monitor Card: prototype (R37). One plain JS file: no build, no npm, no Lit.
+// ponytail: vanilla custom element with full re-render; move to Lit if the card ships.
+//
+// Config:
+//   type: custom:ev-charge-monitor-card
+//   device_id: <vehicle device id>      # required; the editor and getStubConfig fill it
+//   layout: detailed | compact | sessions   (choice 1)
+//   actions: inline | dialog                (choice 2)
+//   chart: energy | location | cost         (choice 3)
+//   sessions: 5                              # rows in "Last sessions"
+//
+// Entities are found by device and translation_key (hass.entities), never by entity id,
+// so a renamed entity still works. The config entry id comes from the vehicle device.
+
+const DOMAIN = "ev_charge_monitor";
+
+const T = {
+  en: {
+    current: "Current session", charging: "Charging", idle: "Not charging",
+    energy: "Energy", cost: "Cost", duration: "Duration", soc: "SoC gained", eta: "ETA",
+    lastEnd: "Last session end", month: "This month", sessions: "Sessions",
+    toComplete: "To complete", divergent: "Divergent", losses: "Losses", meter: "Meter",
+    contract: "Contract", kmUsed: "Km used", kmLeft: "Km left", forecast: "Forecast (90-day pace)",
+    excess: "Excess km", excessCost: "Excess cost", maxDay: "Max km/day", expected: "expected today",
+    last: "Last sessions", monthly: "Monthly energy", loading: "Loading…", none: "No sessions",
+    imported: "Imported", manual: "Manual", implausible: "Implausible", confirmed: "Confirmed",
+    cost_corrected: "Cost corrected", setCost: "Set cost", accept: "Accept", readings: "Readings",
+    start: "Start", end: "End", save: "Save", cancel: "Cancel", noDevice: "Select a vehicle",
+    all: "All", source: "Source",
+  },
+  pt: {
+    current: "Sessão atual", charging: "A carregar", idle: "Sem carregamento",
+    energy: "Energia", cost: "Custo", duration: "Duração", soc: "SoC ganho", eta: "Fim previsto",
+    lastEnd: "Fim da última sessão", month: "Este mês", sessions: "Sessões",
+    toComplete: "Por completar", divergent: "Divergentes", losses: "Perdas", meter: "Contador",
+    contract: "Contrato", kmUsed: "Km usados", kmLeft: "Km restantes",
+    forecast: "Previsão (ritmo de 90 dias)", excess: "Km em excesso", excessCost: "Custo do excesso",
+    maxDay: "Máx. km/dia", expected: "esperado hoje", last: "Últimas sessões",
+    monthly: "Energia mensal", loading: "A obter…", none: "Sem sessões", imported: "Importada",
+    manual: "Manual", implausible: "Implausível", confirmed: "Confirmada",
+    cost_corrected: "Custo corrigido", setCost: "Definir custo", accept: "Aceitar",
+    readings: "Leituras", start: "Início", end: "Fim", save: "Guardar", cancel: "Cancelar",
+    noDevice: "Escolha um veículo", all: "Todos", source: "Origem",
+  },
+};
+
+const PALETTE = ["#2f80ed", "#2e9e5b", "#f2994a", "#9b51e0", "#828282"]; // per location, stable order
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Entities of one device, keyed by translation_key. */
+function deviceEntities(hass, deviceId) {
+  const out = {};
+  for (const e of Object.values(hass.entities || {})) {
+    if (e.device_id === deviceId && e.platform === DOMAIN && e.translation_key) out[e.translation_key] = e.entity_id;
+  }
+  return out;
+}
+
+/** Location devices of the same config entry: those with a location_month_energy sensor. */
+function locationDevices(hass, entryId) {
+  return Object.values(hass.devices || {})
+    .filter((d) => d.config_entries?.includes(entryId))
+    .map((d) => ({ device: d, ents: deviceEntities(hass, d.id) }))
+    .filter((x) => x.ents.location_month_energy);
+}
+
+function vehicleDevices(hass) {
+  return Object.values(hass.devices || {}).filter((d) => deviceEntities(hass, d.id).month_energy);
+}
+
+class EvChargeMonitorCard extends HTMLElement {
+  static getStubConfig(hass) {
+    const v = vehicleDevices(hass)[0];
+    return { device_id: v?.id ?? "", layout: "detailed", actions: "inline", chart: "energy", sessions: 5 };
+  }
+
+  // Card picker suggestion: offer the card when one of the entities is ours.
+  static getEntitySuggestion(hass, entityIds) {
+    for (const id of entityIds || []) {
+      const e = hass.entities?.[id];
+      if (e?.platform === DOMAIN && e.device_id && deviceEntities(hass, e.device_id).month_energy) {
+        return { config: { type: "custom:ev-charge-monitor-card", device_id: e.device_id } };
+      }
+    }
+    return null;
+  }
+
+  static getConfigElement() {
+    return document.createElement("ev-charge-monitor-card-editor");
+  }
+
+  setConfig(config) {
+    this._config = { layout: "detailed", actions: "inline", chart: "energy", sessions: 5, ...config };
+    this._open = null; // session id with its action form open
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const ents = this._config?.device_id ? deviceEntities(hass, this._config.device_id) : {};
+    // Re-fetch the sessions when the Session event fires (its state is the last event time).
+    const key = hass.states[ents.session]?.state;
+    if (this._config?.device_id && key !== this._eventKey) {
+      this._eventKey = key;
+      this._fetch();
+    }
+    if (!this._editing()) this._render();
+  }
+
+  getCardSize() {
+    return { compact: 3, detailed: 9, sessions: 7 }[this._config?.layout] ?? 6;
+  }
+
+  _t(k) {
+    const lang = (this._hass?.locale?.language || this._hass?.language || "en").slice(0, 2);
+    return (T[lang] || T.en)[k] ?? T.en[k] ?? k;
+  }
+
+  _lang() {
+    return this._hass?.locale?.language || this._hass?.language || "en";
+  }
+
+  _num(v, digits = 1) {
+    if (v === null || v === undefined || v === "" || isNaN(v)) return "–";
+    return Number(v).toLocaleString(this._lang(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  _money(v) {
+    if (v === null || v === undefined || v === "" || isNaN(v)) return "–";
+    return Number(v).toLocaleString(this._lang(), { style: "currency", currency: this._hass.config.currency || "EUR" });
+  }
+
+  _state(id) {
+    const s = id && this._hass.states[id];
+    return s && !["unknown", "unavailable"].includes(s.state) ? s : null;
+  }
+
+  _entryId() {
+    return this._hass.devices?.[this._config.device_id]?.config_entries?.[0];
+  }
+
+  _editing() {
+    // Do not wipe a form the user is typing in.
+    return this.shadowRoot?.activeElement?.tagName === "INPUT";
+  }
+
+  async _call(service, data, returnResponse = false) {
+    const res = await this._hass.callService(DOMAIN, service, { config_entry_id: this._entryId(), ...data }, undefined, true, returnResponse);
+    return res?.response;
+  }
+
+  async _fetch() {
+    // One call: 12 months of sessions feed both the list and the chart.
+    // ponytail: client-side month grouping; a long history wants statistics instead (NOTES.md, need N2).
+    const from = new Date();
+    from.setMonth(from.getMonth() - 11, 1);
+    try {
+      this._data = await this._call("get_sessions", { vehicle: this._config.device_id, start: `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-01` }, true);
+      this._error = null;
+    } catch (err) {
+      this._error = err?.message || String(err);
+    }
+    this._render();
+  }
+
+  // ------------------------------------------------------------------ sections
+  _current(ents) {
+    const charging = this._state(ents.charging)?.state === "on";
+    const tiles = charging
+      ? [
+          [this._t("energy"), `${this._num(this._state(ents.session_energy)?.state, 2)} kWh`],
+          [this._t("cost"), this._money(this._state(ents.session_cost)?.state)],
+          [this._t("duration"), `${this._num(this._state(ents.session_duration)?.state, 0)} min`],
+          [this._t("soc"), `${this._num(this._state(ents.session_soc_gained)?.state, 0)} %`],
+          [this._t("eta"), this._time(this._state(ents.charge_eta)?.state)],
+        ]
+      : [[this._t("lastEnd"), this._time(this._state(ents.last_session_end)?.state, true)]];
+    return `<section><h3>${this._t("current")} <span class="chip ${charging ? "on" : ""}">${this._t(charging ? "charging" : "idle")}</span></h3>
+      <div class="tiles">${tiles.map(([l, v]) => `<div class="tile"><span>${l}</span><b>${v}</b></div>`).join("")}</div></section>`;
+  }
+
+  _time(iso, withDate = false) {
+    if (!iso) return "–";
+    const d = new Date(iso);
+    const opts = withDate ? { dateStyle: "medium", timeStyle: "short" } : { timeStyle: "short" };
+    return d.toLocaleString(this._lang(), opts);
+  }
+
+  _month(ents, locs) {
+    const total = Number(this._state(ents.month_energy)?.state) || 0;
+    const rows = locs.map((l, i) => {
+      const e = Number(this._state(l.ents.location_month_energy)?.state) || 0;
+      const meter = l.ents.meter_to_complete
+        ? `<div class="meter">${this._t("meter")}: ${this._t("toComplete")} <b>${this._state(l.ents.meter_to_complete)?.state ?? "–"}</b> ·
+           ${this._t("divergent")} <b>${this._state(l.ents.meter_divergent)?.state ?? "–"}</b> ·
+           ${this._t("losses")} <b>${this._num(this._state(l.ents.meter_month_losses)?.state)} %</b></div>`
+        : "";
+      return `<div class="loc"><div class="row"><i style="background:${PALETTE[i % PALETTE.length]}"></i>
+        <span class="grow">${esc(l.device.name)}</span><span>${this._num(e)} kWh</span>
+        <span class="muted">${this._money(this._state(l.ents.location_month_cost)?.state)}</span>
+        <span class="muted">${this._state(l.ents.location_month_sessions)?.state ?? "–"}×</span></div>
+        <div class="bar"><div style="width:${total ? Math.min(100, (e / total) * 100) : 0}%;background:${PALETTE[i % PALETTE.length]}"></div></div>${meter}</div>`;
+    });
+    return `<section><h3>${this._t("month")}</h3>
+      <div class="tiles"><div class="tile"><span>${this._t("energy")}</span><b>${this._num(total)} kWh</b></div>
+      <div class="tile"><span>${this._t("cost")}</span><b>${this._money(this._state(ents.month_cost)?.state)}</b></div></div>
+      ${rows.join("")}</section>`;
+  }
+
+  _monthStrip(ents, locs) {
+    const toComplete = locs.reduce((n, l) => n + (Number(this._state(l.ents.meter_to_complete)?.state) || 0), 0);
+    return `<div class="strip"><span>${this._t("month")}: <b>${this._num(this._state(ents.month_energy)?.state)} kWh</b></span>
+      <span><b>${this._money(this._state(ents.month_cost)?.state)}</b></span>
+      ${toComplete ? `<span class="warn">${this._t("toComplete")}: <b>${toComplete}</b></span>` : ""}</div>`;
+  }
+
+  _contract(ents, short = false) {
+    const used = this._state(ents.contract_km_used);
+    if (!used) return "";
+    const left = Number(this._state(ents.contract_km_left)?.state);
+    const u = Number(used.state);
+    const limit = u + left; // ponytail: the km limit is not a sensor; used + left (need N4)
+    const ps = Date.parse(used.attributes.period_start), pe = Date.parse(used.attributes.period_end);
+    const elapsed = Math.min(1, Math.max(0, (Date.now() - ps) / (pe - ps)));
+    const excess = Number(this._state(ents.contract_excess_km)?.state) || 0;
+    const pct = limit ? Math.min(100, (u / limit) * 100) : 0;
+    const bar = `<div class="bar big"><div style="width:${pct}%" class="${excess > 0 ? "over" : ""}"></div>
+      <em style="left:${elapsed * 100}%" title="${this._t("expected")}"></em></div>`;
+    if (short) {
+      return `<div class="strip"><span>${this._t("contract")}: <b>${this._num(u, 0)}</b> / ${this._num(limit, 0)} km</span>
+        ${excess > 0 ? `<span class="warn">${this._t("excess")}: <b>${this._num(excess, 0)}</b></span>` : ""}</div>${bar}`;
+    }
+    return `<section><h3>${this._t("contract")}</h3>
+      <div class="row"><span class="grow">${this._t("kmUsed")} <b>${this._num(u, 0)}</b> / ${this._num(limit, 0)} km</span>
+      <span class="muted">▲ ${this._t("expected")} ${this._num(limit * elapsed, 0)}</span></div>${bar}
+      <div class="tiles">
+        <div class="tile"><span>${this._t("kmLeft")}</span><b>${this._num(left, 0)}</b></div>
+        <div class="tile"><span>${this._t("forecast")}</span><b>${this._num(this._state(ents.contract_km_forecast_90d)?.state, 0)}</b></div>
+        <div class="tile ${excess > 0 ? "warn" : ""}"><span>${this._t("excess")}</span><b>${this._num(excess, 0)}</b></div>
+        <div class="tile"><span>${this._t("excessCost")}</span><b>${this._money(this._state(ents.contract_excess_cost)?.state)}</b></div>
+        <div class="tile"><span>${this._t("maxDay")}</span><b>${this._num(this._state(ents.contract_max_km_day)?.state, 0)}</b></div>
+      </div></section>`;
+  }
+
+  _toCompleteIds(locs) {
+    const ids = new Set();
+    for (const l of locs) for (const id of this._state(l.ents.meter_to_complete)?.attributes.session_ids || []) ids.add(id);
+    return ids;
+  }
+
+  _sessions(locs, n) {
+    if (this._error) return `<section><h3>${this._t("last")}</h3><p class="err">${esc(this._error)}</p></section>`;
+    if (!this._data) return `<section><h3>${this._t("last")}</h3><p class="muted">${this._t("loading")}</p></section>`;
+    const todo = this._toCompleteIds(locs);
+    const rows = this._data.sessions.slice(-n).reverse();
+    if (!rows.length) return `<section><h3>${this._t("last")}</h3><p class="muted">${this._t("none")}</p></section>`;
+    const inline = this._config.actions === "inline";
+    return `<section><h3>${this._t("last")}</h3><ul class="sessions">${rows
+      .map((s) => {
+        const badges = ["imported", "manual", "implausible", "confirmed", "cost_corrected"]
+          .filter((f) => (f === "imported" || f === "manual" ? s.source === f : s.flags.includes(f)))
+          .map((f) => `<span class="badge ${f}">${this._t(f)}</span>`);
+        if (todo.has(s.session_id)) badges.push(`<span class="badge todo">${this._t("toComplete")}</span>`);
+        const open = this._open === s.session_id;
+        return `<li class="${open ? "open" : ""}"><button class="srow" data-open="${esc(s.session_id)}">
+          <span class="date">${new Date(s.start).toLocaleDateString(this._lang(), { day: "2-digit", month: "short" })}
+          ${this._time(s.start)}</span><span class="grow">${esc(s.location)} ${badges.join("")}</span>
+          <span>${this._num(s.energy_kwh)} kWh</span><span class="muted">${this._money(s.cost)}</span></button>
+          ${open && inline ? this._form(s, todo.has(s.session_id)) : ""}</li>`;
+      })
+      .join("")}</ul></section>`;
+  }
+
+  _form(s, todo) {
+    const implausible = s.flags.includes("implausible");
+    return `<form class="act" data-sid="${esc(s.session_id)}">
+      <label>${this._t("setCost")} <input name="cost" type="number" step="any" min="0" value="${s.cost ?? ""}"></label>
+      ${todo ? `<label>${this._t("readings")} ${this._t("start")} <input name="start_reading" type="number" step="any" min="0"></label>
+        <label>${this._t("end")} <input name="end_reading" type="number" step="any" min="0"></label>` : ""}
+      <div class="btns">${implausible ? `<button type="button" data-accept="${esc(s.session_id)}">${this._t("accept")}</button>` : ""}
+      <button type="button" data-cancel>${this._t("cancel")}</button><button type="submit" class="primary">${this._t("save")}</button></div></form>`;
+  }
+
+  _dialog(locs) {
+    if (this._config.actions !== "dialog" || !this._open || !this._data) return "";
+    const s = this._data.sessions.find((x) => x.session_id === this._open);
+    if (!s) return "";
+    return `<div class="scrim" data-cancel><div class="dialog" data-stop>
+      <h3>${new Date(s.start).toLocaleString(this._lang(), { dateStyle: "medium", timeStyle: "short" })} · ${esc(s.location)}</h3>
+      <p class="muted">${this._num(s.energy_kwh, 2)} kWh · ${this._money(s.cost)} · SoC ${s.soc_start ?? "–"} → ${s.soc_end ?? "–"} %</p>
+      ${this._form(s, this._toCompleteIds(locs).has(s.session_id))}</div></div>`;
+  }
+
+  _chart(locs) {
+    if (!this._data) return "";
+    const months = [];
+    const now = new Date();
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleDateString(this._lang(), { month: "narrow" }), e: 0, c: 0, by: {} });
+    }
+    const idx = Object.fromEntries(months.map((m, i) => [m.key, i]));
+    for (const s of this._data.sessions) {
+      if (s.flags.includes("implausible")) continue; // not counted, as in the totals
+      const d = new Date(s.start);
+      const m = months[idx[`${d.getFullYear()}-${d.getMonth()}`]];
+      if (!m) continue;
+      m.e += s.energy_kwh;
+      m.c += s.cost || 0;
+      m.by[s.location] = (m.by[s.location] || 0) + s.energy_kwh;
+    }
+    const mode = this._config.chart;
+    const W = 300, H = 110, pad = 16, bw = (W - pad) / 12;
+    const max = Math.max(1, ...months.map((m) => m.e));
+    const maxC = Math.max(0.01, ...months.map((m) => m.c));
+    // Location colours follow the month section: location devices in order, then other places.
+    // ponytail: matched by name; a location id on the device would be exact (NOTES.md, need N6).
+    const order = [...new Set([...locs.map((l) => l.device.name), ...this._data.sessions.map((s) => s.location)])];
+    let bars = "";
+    months.forEach((m, i) => {
+      const x = pad + i * bw + 2;
+      if (mode === "location") {
+        let y = H;
+        order.forEach((id, k) => {
+          const h = ((m.by[id] || 0) / max) * (H - 10);
+          if (!h) return;
+          y -= h;
+          bars += `<rect x="${x}" y="${y}" width="${bw - 4}" height="${h}" fill="${PALETTE[k % PALETTE.length]}"><title>${esc(id)}: ${this._num(m.by[id])} kWh</title></rect>`;
+        });
+      } else {
+        const h = (m.e / max) * (H - 10);
+        bars += `<rect x="${x}" y="${H - h}" width="${bw - 4}" height="${h}" rx="2" class="b"><title>${this._num(m.e)} kWh · ${this._money(m.c)}</title></rect>`;
+      }
+      bars += `<text x="${x + (bw - 4) / 2}" y="${H + 11}" text-anchor="middle">${esc(m.label)}</text>`;
+    });
+    if (mode === "cost") {
+      const pts = months.map((m, i) => `${pad + i * bw + bw / 2},${H - (m.c / maxC) * (H - 10)}`).join(" ");
+      bars += `<polyline points="${pts}" class="line"/>` + months.map((m, i) => `<circle cx="${pad + i * bw + bw / 2}" cy="${H - (m.c / maxC) * (H - 10)}" r="2.5" class="dot"><title>${this._money(m.c)}</title></circle>`).join("");
+    }
+    const legend =
+      mode === "location"
+        ? order.map((id, k) => `<span><i style="background:${PALETTE[k % PALETTE.length]}"></i>${esc(id)}</span>`).join("")
+        : mode === "cost"
+          ? `<span><i class="b"></i>kWh</span><span><i class="line"></i>${this._t("cost")}</span>`
+          : "";
+    return `<section><h3>${this._t("monthly")}</h3>
+      <svg viewBox="0 0 ${W} ${H + 14}" role="img" aria-label="${this._t("monthly")}">
+        <text x="0" y="8" class="axis">${this._num(max, 0)}</text>${bars}</svg>
+      <div class="legend">${legend}</div></section>`;
+  }
+
+  // ------------------------------------------------------------------ render
+  _render() {
+    if (!this._config || !this._hass) return;
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+      this.shadowRoot.addEventListener("submit", (e) => this._onSubmit(e));
+    }
+    const dev = this._hass.devices?.[this._config.device_id];
+    let body;
+    if (!dev) {
+      body = `<p class="muted">${this._t("noDevice")}</p>`;
+    } else {
+      const ents = deviceEntities(this._hass, dev.id);
+      const locs = locationDevices(this._hass, this._entryId());
+      const n = this._config.sessions;
+      body = {
+        compact: () => this._currentCompact(ents) + this._monthStrip(ents, locs) + this._contract(ents, true) + this._sessions(locs, Math.min(3, n)),
+        detailed: () => this._current(ents) + this._month(ents, locs) + this._contract(ents) + this._chart(locs) + this._sessions(locs, n),
+        sessions: () => this._currentCompact(ents) + this._monthStrip(ents, locs) + this._sessions(locs, n * 2) + this._chart(locs),
+      }[this._config.layout]?.() ?? "";
+      body += this._dialog(locs);
+    }
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card>
+      <div class="head"><span class="title">${esc(this._config.title ?? dev?.name ?? "EV")}</span></div>${body}</ha-card>`;
+  }
+
+  _currentCompact(ents) {
+    const charging = this._state(ents.charging)?.state === "on";
+    if (!charging) return `<div class="strip"><span class="chip">${this._t("idle")}</span><span class="muted">${this._t("lastEnd")}: ${this._time(this._state(ents.last_session_end)?.state, true)}</span></div>`;
+    return `<div class="strip"><span class="chip on">${this._t("charging")}</span>
+      <span><b>${this._num(this._state(ents.session_energy)?.state, 2)} kWh</b></span>
+      <span>${this._money(this._state(ents.session_cost)?.state)}</span>
+      <span class="muted">${this._t("eta")} ${this._time(this._state(ents.charge_eta)?.state)}</span></div>`;
+  }
+
+  _onClick(e) {
+    const t = e.target.closest("[data-open],[data-cancel],[data-accept],[data-stop]");
+    if (!t || t.hasAttribute("data-stop")) return;
+    if (t.dataset.open !== undefined) this._open = this._open === t.dataset.open ? null : t.dataset.open;
+    else if (t.hasAttribute("data-cancel")) this._open = null;
+    else if (t.dataset.accept) return this._run("accept_session", { session_id: t.dataset.accept });
+    this._render();
+  }
+
+  _onSubmit(e) {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const sid = e.target.dataset.sid;
+    const s = this._data.sessions.find((x) => x.session_id === sid);
+    const jobs = [];
+    const cost = f.get("cost");
+    if (cost !== "" && Number(cost) !== s.cost) jobs.push(["set_session_cost", { session_id: sid, cost: Number(cost) }]);
+    const meter = {};
+    for (const k of ["start_reading", "end_reading"]) if (f.get(k)) meter[k] = Number(f.get(k));
+    if (Object.keys(meter).length) jobs.push(["set_session_meter", { session_id: sid, ...meter }]);
+    this._run(...(jobs.shift() || []), jobs);
+  }
+
+  async _run(service, data, more = []) {
+    try {
+      if (service) await this._call(service, data);
+      for (const [s, d] of more) await this._call(s, d);
+      this._open = null;
+    } catch (err) {
+      this._error = err?.message || String(err);
+    }
+    await this._fetch();
+  }
+}
+
+// Editor stub: vehicle and the three choice items. HA renders it in the card dialog.
+class EvChargeMonitorCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    this._render();
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+  _render() {
+    if (!this._hass || !this._config) return;
+    const sel = (name, opts) =>
+      `<label>${name} <select name="${name}">${opts.map((o) => `<option ${o === this._config[name] ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>`;
+    const vehicles = vehicleDevices(this._hass);
+    this.innerHTML = `<div style="display:grid;gap:8px">
+      <label>Vehicle / Veículo <select name="device_id">${vehicles.map((d) => `<option value="${esc(d.id)}" ${d.id === this._config.device_id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>
+      ${sel("layout", ["detailed", "compact", "sessions"])}${sel("actions", ["inline", "dialog"])}${sel("chart", ["energy", "location", "cost"])}</div>`;
+    this.querySelectorAll("select").forEach((s) =>
+      s.addEventListener("change", () => {
+        this._config = { ...this._config, [s.name]: s.value };
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
+      }),
+    );
+  }
+}
+
+const CSS = `
+:host{display:block}
+ha-card{display:block;padding:12px 16px 16px;background:var(--ha-card-background,var(--card-background-color,#fff));
+  color:var(--primary-text-color,#212121);border-radius:var(--ha-card-border-radius,12px);
+  border:1px solid var(--divider-color,#e0e0e0);font:14px/1.4 var(--paper-font-body1_-_font-family,system-ui,sans-serif);position:relative}
+.head{display:flex;align-items:center;margin-bottom:4px}.title{font-size:18px;font-weight:500}
+section{margin-top:12px}h3{margin:0 0 6px;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;
+  color:var(--secondary-text-color,#727272);display:flex;gap:8px;align-items:center}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
+.tile{background:var(--secondary-background-color,#f5f5f5);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}
+.tile span{font-size:11px;color:var(--secondary-text-color,#727272)}.tile b{font-size:16px;font-weight:500}
+.tile.warn b,.warn b{color:var(--error-color,#d93f2f)}
+.chip{font-size:11px;padding:1px 8px;border-radius:10px;background:var(--secondary-background-color,#eee);text-transform:none;letter-spacing:0;font-weight:500}
+.chip.on{background:var(--success-color,#43a047);color:#fff}
+.row{display:flex;gap:8px;align-items:center}.grow{flex:1}.muted{color:var(--secondary-text-color,#727272)}
+.row i,.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.loc{margin-top:6px}.meter{font-size:12px;color:var(--secondary-text-color,#727272);margin-top:2px}
+.bar{height:4px;background:var(--divider-color,#e0e0e0);border-radius:2px;overflow:hidden;margin-top:3px;position:relative}
+.bar div{height:100%}.bar.big{height:10px;overflow:visible;margin:4px 0 8px}.bar.big div{background:var(--primary-color,#03a9f4);border-radius:5px}
+.bar.big div.over{background:var(--error-color,#d93f2f)}.bar em{position:absolute;top:-3px;width:2px;height:16px;background:var(--primary-text-color,#212121)}
+.strip{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:8px}
+svg{width:100%;height:auto;display:block}svg text{font-size:8px;fill:var(--secondary-text-color,#727272)}
+svg .b,.legend i.b{fill:var(--primary-color,#03a9f4);background:var(--primary-color,#03a9f4)}
+svg .line{fill:none;stroke:var(--accent-color,#f90);stroke-width:1.5}svg .dot{fill:var(--accent-color,#f90)}
+.legend i.line{height:2px;background:var(--accent-color,#f90)}.legend{display:flex;gap:12px;font-size:12px;margin-top:4px}
+.legend span{display:flex;gap:4px;align-items:center}
+.sessions{list-style:none;margin:0;padding:0}.sessions li{border-bottom:1px solid var(--divider-color,#e0e0e0)}
+.srow{all:unset;box-sizing:border-box;width:100%;display:flex;gap:8px;align-items:center;padding:6px 0;cursor:pointer}
+.srow>span{white-space:nowrap}.srow>.grow{white-space:normal}
+.srow:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}.date{width:112px;font-size:12px;color:var(--secondary-text-color,#727272)}
+.badge{font-size:10px;padding:0 5px;border-radius:6px;margin-left:4px;background:var(--secondary-background-color,#eee);white-space:nowrap}
+.badge.implausible,.badge.todo{background:var(--warning-color,#fa0);color:#000}.badge.cost_corrected{background:var(--info-color,#039be5);color:#fff}
+.act{display:flex;flex-wrap:wrap;gap:6px 12px;padding:6px 0 10px;font-size:12px}.act label{display:flex;flex-direction:column}
+.act input{width:96px;padding:4px;border:1px solid var(--divider-color,#ccc);border-radius:4px;background:var(--card-background-color,#fff);color:inherit}
+.btns{display:flex;gap:6px;align-items:flex-end;margin-left:auto}
+button{font:inherit}.btns button{border:1px solid var(--divider-color,#ccc);background:none;color:inherit;border-radius:6px;padding:4px 10px;cursor:pointer}
+.btns .primary{background:var(--primary-color,#03a9f4);color:#fff;border-color:transparent}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;border-radius:inherit}
+.dialog{background:var(--card-background-color,#fff);border-radius:12px;padding:16px;width:85%;box-shadow:0 4px 20px rgba(0,0,0,.3)}
+.dialog h3{text-transform:none;font-size:15px;color:inherit}.err{color:var(--error-color,#d93f2f)}
+`;
+
+customElements.define("ev-charge-monitor-card", EvChargeMonitorCard);
+customElements.define("ev-charge-monitor-card-editor", EvChargeMonitorCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({
+  type: "ev-charge-monitor-card",
+  name: "EV Charge Monitor Card",
+  description: "Current session, this month, contract, last sessions and a monthly chart.",
+  preview: true,
+});
+
+</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+// ---------------------------------------------------------------- choice items
+const CHOICES = [
+  { id: 1, name: "Card layout", key: "layout", opts: [["A", "Compact", "compact"], ["B", "Detailed", "detailed"], ["C", "Sessions first", "sessions"]], rec: "B" },
+  { id: 2, name: "Session actions", key: "actions", opts: [["A", "Inline form under the row", "inline"], ["B", "Dialog over the card", "dialog"]], rec: "A" },
+  { id: 3, name: "Monthly chart", key: "chart", opts: [["A", "Energy bars", "energy"], ["B", "Stacked per location", "location"], ["C", "Energy + cost line", "cost"]], rec: "B" },
+  { id: 4, name: "Where the card lives", opts: [["A", "Separate HACS Dashboard repo"], ["B", "This repo, served by the integration"]], rec: "B" },
+];
+const picks = { ...Object.fromEntries(CHOICES.map((c) => [c.id, c.rec])), ...(store.get("r37picks") || {}) };
+const val = (id) => CHOICES[id - 1].opts.find((o) => o[0] === picks[id])?.[2];
+
+function drawChoices() {
+  $("choices").innerHTML = CHOICES.map((c) => `<div class="ch"><div><b>${c.id}. ${esc(c.name)}</b><div class="small">Recommended: ${c.rec}</div></div>
+    <div class="opts">${c.opts.map(([k, label]) => `<button class="opt" data-c="${c.id}" data-k="${k}" aria-pressed="${picks[c.id] === k}"><i>${c.id}${k}</i>${esc(label)}${c.rec === k ? "<em>recommended</em>" : ""}</button>`).join("")}</div></div>`).join("");
+  $("line").textContent = "R37 " + CHOICES.map((c) => c.id + picks[c.id]).join(" ");
+}
+$("choices").addEventListener("click", (e) => {
+  const b = e.target.closest(".opt");
+  if (!b) return;
+  picks[b.dataset.c] = b.dataset.k;
+  store.set("r37picks", picks);
+  drawChoices();
+  drawCards();
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("line").textContent); $("copied").textContent = "Copied: " + $("line").textContent; }
+  catch { getSelection().selectAllChildren($("line")); $("copied").textContent = "Copy is blocked here: the line is selected, press Cmd+C or Ctrl+C."; }
+});
+
+// ---------------------------------------------------------------- sample sessions
+let seed = 37;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const PLACES = { home: ["Home", 0.1612], office: ["Office", 0.21], other: ["Other / public", 0.49] };
+const sessions = [];
+const pad = (n) => String(n).padStart(2, "0");
+function add(y, m, d, h, place, kwh, extra = {}) {
+  const start = new Date(y, m, d, h, Math.floor(rnd() * 60));
+  const kw = place === "other" ? 50 : place === "office" ? 7.2 : 3.6;
+  const end = new Date(start.getTime() + (kwh / kw) * 3600e3 * 1.08);
+  const [name, price] = PLACES[place];
+  sessions.push({
+    session_id: `s${y}${pad(m + 1)}${pad(d)}${pad(h)}`, vehicle: "Car", start: start.toISOString(), end: end.toISOString(),
+    energy_kwh: Math.round(kwh * 1000) / 1000, soc_start: 30, soc_end: Math.min(100, 30 + Math.round(kwh * 1.6)),
+    location_id: place, location: name, tariff_split: {}, cost: Math.round(kwh * price * 100) / 100, currency: "EUR",
+    energy_source: "power", gaps_min: 0, flags: [], source: m < 4 ? "imported" : "live", ...extra,
+  });
+}
+const NOW = new Date(); // the sample year ends today
+for (let i = 11; i >= 1; i--) {
+  const d0 = new Date(NOW.getFullYear(), NOW.getMonth() - i, 1);
+  const n = 5 + Math.floor(rnd() * 4);
+  for (let k = 0; k < n; k++) {
+    const r = rnd(), place = r < 0.6 ? "home" : r < 0.88 ? "office" : "other";
+    add(d0.getFullYear(), d0.getMonth(), 1 + Math.floor(((k + rnd()) * 27) / n), place === "home" ? 21 : place === "office" ? 9 : 14, place, place === "other" ? 18 + rnd() * 25 : 6 + rnd() * 26);
+  }
+}
+const Y = NOW.getFullYear(), M = NOW.getMonth(), D = Math.max(NOW.getDate(), 8);
+add(Y, M, D - 7, 21, "home", 22.4);
+add(Y, M, D - 6, 9, "office", 14.8);
+add(Y, M, D - 4, 21, "home", 18.1, { flags: ["cost_corrected"], cost: 2.5 });
+add(Y, M, D - 3, 14, "other", 41.6, { source: "imported", flags: ["imported", "implausible"] });
+add(Y, M, D - 2, 9, "office", 11.3);
+add(Y, M, D - 1, 21, "home", 9.7, { source: "manual", flags: ["manual"], energy_source: "manual" });
+sessions.sort((a, b) => a.start.localeCompare(b.start));
+const toComplete = [D - 6, D - 2].map((d) => `s${Y}${pad(M + 1)}${pad(d)}09`);
+
+// ---------------------------------------------------------------- fake hass
+const counts = (s) => !s.flags.includes("implausible");
+let eventTick = 0;
+function buildHass(lang, charging) {
+  const month = sessions.filter((s) => counts(s) && new Date(s.start).getMonth() === M && new Date(s.start).getFullYear() === Y);
+  const sum = (arr, k) => Math.round(arr.reduce((a, s) => a + (s[k] || 0), 0) * 100) / 100;
+  const at = (p) => month.filter((s) => s.location_id === p);
+  const periodStart = new Date(Y, M - 9, 1), periodEnd = new Date(Y + 1, M - 9, 1);
+  const V = [ // [domain, translation_key, entity id suffix, state, attributes]
+    ["binary_sensor", "charging", "charging", charging ? "on" : "off"],
+    ["sensor", "session_energy", "session_energy", charging ? "8.42" : "0"],
+    ["sensor", "session_cost", "session_cost", charging ? "1.36" : "0"],
+    ["sensor", "session_duration", "session_duration", charging ? "142" : "0"],
+    ["sensor", "session_soc_gained", "session_soc_gained", charging ? "13" : "0"],
+    ["sensor", "charge_eta", "charge_eta", charging ? new Date(Date.now() + 95 * 60e3).toISOString() : "unknown"],
+    ["sensor", "last_session_end", "last_session_end", sessions.at(-1).end],
+    ["sensor", "month_energy", "energy_this_month", String(sum(month, "energy_kwh"))],
+    ["sensor", "month_cost", "cost_this_month", String(sum(month, "cost"))],
+    ["sensor", "contract_km_used", "contract_km_used", "14820", { period_start: periodStart.toISOString(), period_end: periodEnd.toISOString(), year_start_estimated: false }],
+    ["sensor", "contract_km_left", "contract_km_left", "5180"],
+    ["sensor", "contract_km_forecast_90d", "contract_km_forecast_90_day_pace", "21350"],
+    ["sensor", "contract_excess_km", "forecast_excess_km", "1350"],
+    ["sensor", "contract_excess_cost", "forecast_excess_cost", "108"],
+    ["sensor", "contract_max_km_day", "max_km_per_day", "63"],
+    ["event", "session", "session", String(eventTick)],
+  ];
+  const L = (p) => [
+    ["sensor", "location_month_energy", "energy_this_month", String(sum(at(p), "energy_kwh"))],
+    ["sensor", "location_month_cost", "cost_this_month", String(sum(at(p), "cost"))],
+    ["sensor", "location_month_sessions", "sessions_this_month", String(at(p).length)],
+  ];
+  const meter = [
+    ["sensor", "meter_month_energy", "meter_energy_this_month", String(Math.round(sum(at("office"), "energy_kwh") * 107) / 100)],
+    ["sensor", "meter_month_losses", "losses_this_month", "6.8"],
+    ["sensor", "meter_divergent", "divergent_sessions_this_month", "1"],
+    ["sensor", "meter_to_complete", "sessions_to_complete", String(toComplete.length), { session_ids: [...toComplete] }],
+  ];
+  const hass = { states: {}, entities: {}, devices: {}, config: { currency: "EUR" }, language: lang, locale: { language: lang }, callService };
+  const dev = (id, name, list) => {
+    hass.devices[id] = { id, name, config_entries: ["entry_sample"] };
+    for (const [d, tk, suffix, state, attributes = {}] of list) {
+      const entity_id = `${d}.${name.toLowerCase()}_${suffix}`;
+      hass.entities[entity_id] = { entity_id, device_id: id, platform: "ev_charge_monitor", translation_key: tk };
+      hass.states[entity_id] = { entity_id, state, attributes };
+    }
+  };
+  dev("dev_car", "Car", V);
+  dev("dev_home", "Home", L("home"));
+  dev("dev_office", "Office", [...L("office"), ...meter]);
+  return hass;
+}
+
+async function callService(domain, service, data) {
+  const shown = { ...data };
+  delete shown.config_entry_id;
+  $("log").textContent = `${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(shown)}\n` + $("log").textContent;
+  await new Promise((r) => setTimeout(r, 150));
+  const s = sessions.find((x) => x.session_id === data.session_id);
+  if (service === "get_sessions") {
+    const rows = sessions.filter((x) => !data.start || x.start.slice(0, 10) >= data.start);
+    const counted = rows.filter(counts);
+    return { response: { sessions: rows, totals: { sessions: counted.length, energy_kwh: counted.reduce((a, x) => a + x.energy_kwh, 0), cost: counted.reduce((a, x) => a + x.cost, 0), currency: "EUR" } } };
+  }
+  if (!s) throw new Error("Session not found");
+  if (service === "set_session_cost") { s.cost = data.cost; if (!s.flags.includes("cost_corrected")) s.flags.push("cost_corrected"); }
+  if (service === "accept_session") { s.flags = s.flags.filter((f) => f !== "implausible").concat("confirmed"); }
+  if (service === "set_session_meter") { const i = toComplete.indexOf(s.session_id); if (i >= 0) toComplete.splice(i, 1); }
+  eventTick++; // preview only: makes every variant fetch again
+  setTimeout(push, 0);
+  return { response: null };
+}
+
+// ---------------------------------------------------------------- cards
+const LAYOUTS = CHOICES[0].opts;
+function drawCards() {
+  $("cards").innerHTML = LAYOUTS.map(([k, label]) => `<div class="col ${picks[1] === k ? "on" : ""}"><header><b>1${k} ${esc(label)}</b>
+    <button class="btn" data-pick="${k}" aria-pressed="${picks[1] === k}">${picks[1] === k ? "Picked" : "Pick 1" + k}</button></header></div>`).join("");
+  [...$("cards").children].forEach((col, i) => {
+    const card = document.createElement("ev-charge-monitor-card");
+    card.setConfig({ device_id: "dev_car", layout: LAYOUTS[i][2], actions: val(2), chart: val(3), sessions: 5 });
+    col.append(card);
+  });
+  push();
+}
+$("cards").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pick]");
+  if (!b) return;
+  picks[1] = b.dataset.pick;
+  store.set("r37picks", picks);
+  drawChoices();
+  drawCards();
+});
+function push() {
+  const hass = buildHass($("lang").value, $("charging").checked);
+  document.querySelectorAll("ev-charge-monitor-card").forEach((c) => (c.hass = hass));
+  drawPanel();
+}
+$("lang").addEventListener("change", push);
+$("charging").addEventListener("change", push);
+$("theme").addEventListener("change", () => $("canvas").classList.toggle("dark", $("theme").value === "dark"));
+const dark = document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+$("theme").value = dark ? "dark" : "light";
+$("canvas").classList.toggle("dark", dark);
+
+// ---------------------------------------------------------------- panel sketch
+$("fLoc").innerHTML = `<option value="">All locations</option>` + Object.entries(PLACES).map(([k, [n]]) => `<option value="${k}">${esc(n)}</option>`).join("");
+const money = (v) => v.toLocaleString("en", { style: "currency", currency: "EUR" });
+function filtered() {
+  return sessions.filter((s) => (!$("fLoc").value || s.location_id === $("fLoc").value) && (!$("fSrc").value || s.source === $("fSrc").value) && (!$("fMonth").value || s.start.slice(0, 7) === $("fMonth").value)).slice().reverse();
+}
+function drawPanel() {
+  const rows = filtered();
+  $("rows").innerHTML = rows.map((s) => `<tr><td>${new Date(s.start).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(s.location)}</td>
+    <td class="n">${s.energy_kwh.toFixed(1)}</td><td class="n">${money(s.cost)}</td><td>${esc(s.source)}${s.flags.includes("implausible") ? " · implausible" : ""}</td>
+    <td><button class="btn" data-edit="${esc(s.session_id)}" style="min-height:32px;padding:2px 10px">Edit</button></td></tr>`).join("");
+  const c = rows.filter(counts);
+  $("ptotal").textContent = `${c.length} sessions counted · ${c.reduce((a, s) => a + s.energy_kwh, 0).toFixed(1)} kWh · ${money(c.reduce((a, s) => a + s.cost, 0))}`;
+}
+["fLoc", "fSrc", "fMonth"].forEach((id) => $(id).addEventListener("change", drawPanel));
+$("rows").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-edit]");
+  if (b) $("log").textContent = `panel sketch: edit ${b.dataset.edit} opens the same form as the card\n` + $("log").textContent;
+});
+$("export").addEventListener("click", () => {
+  const rows = filtered().reverse();
+  $("tsv").hidden = false;
+  $("tsv").textContent = ["start\tend\tlocation\tenergy_kwh\tcost\tsource", ...rows.map((s) => [s.start, s.end, s.location, s.energy_kwh, s.cost, s.source].join("\t"))].join("\n");
+});
+
+// ---------------------------------------------------------------- files
+let tab = "Yaml";
+function drawFile() {
+  $("file").textContent = $("src" + tab).textContent.trim();
+  $("tabYaml").setAttribute("aria-selected", tab === "Yaml");
+  $("tabNotes").setAttribute("aria-selected", tab === "Notes");
+}
+$("tabYaml").addEventListener("click", () => { tab = "Yaml"; drawFile(); });
+$("tabNotes").addEventListener("click", () => { tab = "Notes"; drawFile(); });
+$("copyFile").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("file").textContent); $("fileMsg").textContent = "Copied."; }
+  catch { getSelection().selectAllChildren($("file")); $("fileMsg").textContent = "Copy is blocked here: the file is selected."; }
+});
+
+drawChoices();
+drawCards();
+drawFile();
+}
+</script>

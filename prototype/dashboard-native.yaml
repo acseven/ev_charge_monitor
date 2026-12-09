@@ -1,0 +1,211 @@
+# EV Charge Monitor: example dashboard with built-in cards only (R37, P1).
+# Generic ids: a vehicle device named "Car", locations "Home" (no meter) and "Office"
+# (own meter). Rename the ids to yours. Paste in a dashboard's raw configuration editor.
+#
+# Placeholders to fill:
+#   <vehicle_id>, <location_id>   subentry ids, for the external statistics
+#   <config_entry_id>, <office_device_id>   in the scripts at the end of this file
+#
+# Limits that only a custom card can fix:
+#   - No list of sessions: get_sessions returns a response, and no built-in card shows one.
+#     Only the last session is shown (attributes of the Session event entity).
+#   - No action per session: accept_session and set_session_cost need a session id, typed
+#     into a helper by hand. Built-in cards have no form; helpers and scripts stand in.
+#   - "To complete" shows the session ids, not the date, place or energy of each session.
+#   - The km limit is not a sensor: the gauge maximum is typed here and goes stale.
+#   - Monthly charts need the subentry ids of the external statistics, typed here.
+#   - One language: titles are written en / pt, entity names follow the HA language.
+
+title: EV
+views:
+  - title: Charging / Carregamentos
+    path: ev
+    type: sections
+    max_columns: 3
+    sections:
+      # ---------------------------------------------------------------- current session
+      - type: grid
+        cards:
+          - type: heading
+            heading: Current session / Sessão atual
+          - type: tile
+            entity: binary_sensor.car_charging
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.car_charging
+                state: "on"
+            card:
+              type: entities
+              entities:
+                - sensor.car_session_energy
+                - sensor.car_session_cost
+                - sensor.car_session_duration
+                - sensor.car_session_soc_gained
+                - sensor.car_charge_eta
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.car_charging
+                state_not: "on"
+            card:
+              type: markdown
+              content: >-
+                {% set e = 'event.car_session' %}
+                **Last session / Última sessão**: {{ state_attr(e, 'location') }} ·
+                {{ state_attr(e, 'energy_kwh') }} kWh ·
+                {{ state_attr(e, 'cost') }} {{ state_attr(e, 'currency') }} ·
+                {{ state_attr(e, 'duration_min') }} min ·
+                SoC +{{ state_attr(e, 'soc_gained') }} %
+          - type: tile
+            entity: sensor.car_source_status
+
+      # ---------------------------------------------------------------- this month
+      - type: grid
+        cards:
+          - type: heading
+            heading: This month / Este mês
+          - type: tile
+            entity: sensor.car_energy_this_month
+          - type: tile
+            entity: sensor.car_cost_this_month
+          - type: entities
+            title: Per location / Por local
+            entities:
+              - type: section
+                label: Home
+              - sensor.home_energy_this_month
+              - sensor.home_cost_this_month
+              - sensor.home_sessions_this_month
+              - type: section
+                label: Office
+              - sensor.office_energy_this_month
+              - sensor.office_cost_this_month
+              - sensor.office_sessions_this_month
+              - sensor.office_meter_energy_this_month
+              - sensor.office_losses_this_month
+              - sensor.office_divergent_sessions_this_month
+          - type: statistics-graph
+            title: Monthly energy per location / Energia mensal por local
+            chart_type: bar
+            period: month
+            days_to_show: 365
+            stat_types: [change]
+            entities:
+              - ev_charge_monitor:location_<location_id>_energy
+
+      # ---------------------------------------------------------------- contract
+      - type: grid
+        cards:
+          - type: heading
+            heading: Contract / Contrato
+          - type: gauge
+            entity: sensor.car_contract_km_used
+            min: 0
+            max: 20000 # km limit of the contract year: not a sensor, type it
+            needle: true
+          - type: entities
+            entities:
+              - sensor.car_contract_km_left
+              - sensor.car_contract_km_forecast_90_day_pace
+              - sensor.car_forecast_excess_km
+              - sensor.car_forecast_excess_cost
+              - sensor.car_max_km_per_day
+
+      # ---------------------------------------------------------------- meter
+      - type: grid
+        cards:
+          - type: heading
+            heading: Meter readings / Leituras do contador
+          - type: conditional
+            conditions:
+              - condition: numeric_state
+                entity: sensor.office_sessions_to_complete
+                above: 0
+            card:
+              type: markdown
+              content: >-
+                **To complete / Por completar**:
+                {{ states('sensor.office_sessions_to_complete') }}
+                {% for id in state_attr('sensor.office_sessions_to_complete', 'session_ids') or [] %}
+                - `{{ id }}`
+                {% endfor %}
+          - type: entities
+            title: Office meter / Contador
+            entities:
+              - number.office_meter_reading
+              - button.office_register_start_reading
+              - button.office_register_end_reading
+
+      # ---------------------------------------------------------------- actions
+      - type: grid
+        cards:
+          - type: heading
+            heading: Actions / Ações
+          - type: entities
+            title: Last session cost / Custo da última sessão
+            entities:
+              - number.car_last_session_cost
+          - type: entities
+            title: One session / Uma sessão
+            entities:
+              - input_text.ev_session_id
+              - input_number.ev_session_cost
+              - type: button
+                name: Set cost / Definir custo
+                action_name: Run
+                tap_action:
+                  action: perform-action
+                  perform_action: script.ev_set_session_cost
+              - type: button
+                name: Accept session / Aceitar sessão
+                action_name: Run
+                tap_action:
+                  action: perform-action
+                  perform_action: script.ev_accept_session
+                  confirmation:
+                    text: Accept this session? / Aceitar esta sessão?
+          - type: entities
+            title: Add meter reading / Adicionar leitura
+            entities:
+              - input_select.ev_reading_kind
+              - input_number.ev_reading
+              - type: button
+                name: Add reading / Adicionar leitura
+                action_name: Run
+                tap_action:
+                  action: perform-action
+                  perform_action: script.ev_add_meter_reading
+
+# ------------------------------------------------------------------------------------------
+# Helpers and scripts for the "Actions" section (configuration.yaml, or create them in the UI).
+#
+# input_text:
+#   ev_session_id: {name: Session id / Id da sessão}
+# input_number:
+#   ev_session_cost: {name: Cost / Custo, min: 0, max: 1000, step: 0.01, mode: box}
+#   ev_reading: {name: Reading / Leitura, min: 0, max: 999999, step: 0.1, mode: box, unit_of_measurement: kWh}
+# input_select:
+#   ev_reading_kind: {name: Kind / Tipo, options: [end, start, standalone]}
+# script:
+#   ev_set_session_cost:
+#     sequence:
+#       - action: ev_charge_monitor.set_session_cost
+#         data:
+#           config_entry_id: <config_entry_id>
+#           session_id: "{{ states('input_text.ev_session_id') }}"
+#           cost: "{{ states('input_number.ev_session_cost') | float }}"
+#   ev_accept_session:
+#     sequence:
+#       - action: ev_charge_monitor.accept_session
+#         data:
+#           config_entry_id: <config_entry_id>
+#           session_id: "{{ states('input_text.ev_session_id') }}"
+#   ev_add_meter_reading:
+#     sequence:
+#       - action: ev_charge_monitor.add_meter_reading
+#         data:
+#           config_entry_id: <config_entry_id>
+#           location: <office_device_id>
+#           kind: "{{ states('input_select.ev_reading_kind') }}"
+#           value_kwh: "{{ states('input_number.ev_reading') | float }}"

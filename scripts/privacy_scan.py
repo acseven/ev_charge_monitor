@@ -50,6 +50,34 @@ ALLOWED_IDS = {
     "zone.*",
     "zone.entity_id",  # attribute of a zone state in code
 }
+# Generic ids of the R37 prototype dashboard (prototype/): a "Car" vehicle, "Home" and "Office".
+ALLOWED_IDS |= {
+    "binary_sensor.car_charging",
+    "sensor.car_charge_eta",
+    "sensor.car_contract_km_forecast_90_day_pace",
+    "sensor.car_contract_km_left",
+    "sensor.car_contract_km_used",
+    "sensor.car_cost_this_month",
+    "sensor.car_energy_this_month",
+    "sensor.car_forecast_excess_cost",
+    "sensor.car_forecast_excess_km",
+    "sensor.car_max_km_per_day",
+    "sensor.car_session_cost",
+    "sensor.car_session_duration",
+    "sensor.car_session_energy",
+    "sensor.car_session_soc_gained",
+    "sensor.car_source_status",
+    "sensor.home_cost_this_month",
+    "sensor.home_energy_this_month",
+    "sensor.home_sessions_this_month",
+    "sensor.office_cost_this_month",
+    "sensor.office_divergent_sessions_this_month",
+    "sensor.office_energy_this_month",
+    "sensor.office_losses_this_month",
+    "sensor.office_meter_energy_this_month",
+    "sensor.office_sessions_this_month",
+    "sensor.office_sessions_to_complete",
+}
 ALLOWED_HOSTS = {"zone.home"}
 
 # Top-level modules of the homeassistant package: imports, not hosts.
