@@ -9,7 +9,7 @@
 //   &cost=<value>            type this cost in the open dialog (live €/kWh)
 //   &admin=0                 a user who is not an administrator (read-only dialog)
 //   &view=panel              the side panel instead of the cards. With: &filters=1 (open the filters), &open=<session id>
-//                            (the dialog), &delete=1 (step 1 of delete in that dialog), &export=tsv|md|csv (click that export).
+//                            (the dialog), &period=all|30d|year (default: month), &delete=1 (step 1 of delete in that dialog), &export=tsv|md|csv (click that export).
 // body[data-dialog] holds the rectangle of the open dialog.
 // The modules are inlined as data: URLs, so file:// works. Write into a scratch folder, not the repo.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -173,6 +173,13 @@ if (q.get("view") === "panel") {
   panel.hass = hass;
   await settle();
   const root = panel.shadowRoot;
+  if (q.get("period")) {
+    // Choose another period in the first filter (the stand-in select), as a user would.
+    const sel = root.querySelector("ha-form").shadowRoot.querySelector("select");
+    sel.value = q.get("period");
+    sel.dispatchEvent(new Event("change"));
+    await settle();
+  }
   if (q.get("filters")) click(root, ".toggle");
   const exp = { tsv: 0, md: 1, csv: 2 }[q.get("export")];
   if (exp !== undefined) { root.querySelectorAll(".btns button")[exp].click(); await settle(); }

@@ -4,6 +4,7 @@
 import {
   DOMAIN,
   NO_FILTER,
+  periodRange,
   PERIODS,
   SOURCES,
   STATUSES,
@@ -17,6 +18,7 @@ import {
   lang,
   locale,
   locationMap,
+  deviceName,
   ensureHaForm,
   locationOf,
   mergeRows,
@@ -97,10 +99,14 @@ class EvChargeMonitorPanel extends HTMLElement {
   async _fetch() {
     const hass = this._hass;
     const entries = panelEntries(hass);
+    // Only the chosen period is fetched (a cold open loads this month, not the history).
+    const range = periodRange(this._filter.period);
+    const seq = (this._seq = (this._seq ?? 0) + 1);
     const results = await Promise.allSettled(entries.map(async (entry) => ({
       entry,
-      response: (await hass.callService(DOMAIN, "get_sessions", { config_entry_id: entry }, undefined, false, true))?.response ?? null,
+      response: (await hass.callService(DOMAIN, "get_sessions", { config_entry_id: entry, ...range }, undefined, false, true))?.response ?? null,
     })));
+    if (seq !== this._seq) return; // a newer fetch is on its way
     const ok = results.filter((r) => r.status === "fulfilled").map((r) => r.value);
     this._rows = results.length && !ok.length ? null : mergeRows(ok);
     this._error = results.find((r) => r.status === "rejected")?.reason?.message;
@@ -119,6 +125,7 @@ class EvChargeMonitorPanel extends HTMLElement {
         const v = e.detail.value[name];
         this._filter = { ...this._filter, [name]: v === ALL ? "" : v };
         this._render();
+        if (name === "period") this._fetch();
       });
       return [name, form];
     }));
@@ -143,6 +150,13 @@ class EvChargeMonitorPanel extends HTMLElement {
         this._box, this._summary, this._list, this._legend, this._exportBox));
   }
 
+  /** Vehicle names: the devices, and any name in the rows (the rows carry the name, not the id). */
+  _vehicles() {
+    const names = vehicleDevices(this._hass).map(deviceName);
+    for (const r of this._rows ?? []) if (r.vehicle && !names.includes(r.vehicle)) names.push(r.vehicle);
+    return names;
+  }
+
   _setupForm() {
     const hass = this._hass;
     const opt = (value, label) => ({ value, label });
@@ -152,8 +166,10 @@ class EvChargeMonitorPanel extends HTMLElement {
       for (const [id, l] of Object.entries(locationMap(hass, entry))) locs.push(opt(id, l.name));
     }
     const labels = STRINGS[lang(hass)];
+    this._vehSig = this._vehicles().join("|");
     this._locs = Object.assign({}, ...panelEntries(hass).map((e) => locationMap(hass, e)));
     const schemas = {
+      vehicle: [opt(ALL, t(hass, "all")), ...this._vehicles().map((v) => opt(v, v))],
       period: PERIODS.map((p) => opt(p, p === "all" ? t(hass, "all") : t(hass, `period_${p}`))),
       location: [opt(ALL, t(hass, "all")), ...locs, opt("other", labels.other), opt("unknown", labels.unknown)],
       source: [opt(ALL, t(hass, "all")), ...SOURCES.map((s) => opt(s, t(hass, s)))],
@@ -171,11 +187,12 @@ class EvChargeMonitorPanel extends HTMLElement {
     if (!this._built || !hass) return;
     const l = locale(hass), edit = canEdit(hass), cur = hass.config?.currency;
     this._title.textContent = t(hass, "panel_title");
-    const active = Object.values(this._filter).filter((v) => v && v !== "all").length;
+    const active = Object.entries(this._filter).filter(([k, v]) => v !== NO_FILTER[k]).length;
     this._toggle.replaceChildren(icon2("mdi:filter-variant"), `${t(hass, "filters")}${active ? ` (${active})` : ""}`);
     if (!panelEntries(hass).length) return this._message("muted", "no_vehicle");
     if (this._rows === undefined) return this._message("muted", "loading");
     if (this._rows === null) return this._message("err", "error_sessions", this._error);
+    if (this._vehicles().join("|") !== this._vehSig) this._setupForm();
     const rows = filterRows(this._rows, this._filter);
     const totals = panelTotals(rows);
     this._summary.replaceChildren(
@@ -196,7 +213,7 @@ class EvChargeMonitorPanel extends HTMLElement {
   _header() {
     const hass = this._hass;
     return h("div", { class: "row head", "aria-hidden": "true" },
-      ...["date", "location", "energy", "cost", "unit_price", "status"].map((k) => h("span", { class: `c-${k}` }, t(hass, k))), h("span", { class: "c-edit" }));
+      ...["date", "location", "vehicle", "energy", "cost", "unit_price", "status"].map((k) => h("span", { class: `c-${k}` }, t(hass, k))), h("span", { class: "c-edit" }));
   }
 
   _row(r, edit) {
@@ -207,6 +224,7 @@ class EvChargeMonitorPanel extends HTMLElement {
     return h("button", { class: "row", type: "button", "data-sid": r.session_id, onclick: () => this._openDialog(r) },
       h("span", { class: "c-date" }, shortDate(r.start, l), " ", time(r.start, l)),
       h("span", { class: "c-location", title: loc.name }, h("ha-icon", { icon: loc.icon, title: loc.name, "aria-label": loc.name, role: "img", style: { color: loc.color } })),
+      h("span", { class: "c-vehicle", title: r.vehicle }, r.vehicle ?? ""),
       h("span", { class: "c-energy" }, `${num(r.energy_kwh, 1, l)} kWh`),
       h("span", { class: "c-cost" }, money(r.cost, cur, l)),
       h("span", { class: "c-unit_price" }, unitText(r.cost, r.energy_kwh, cur, l)),
@@ -271,19 +289,19 @@ const CSS = `
 .bar{display:flex;align-items:center;gap:8px;min-height:56px}.title{font-size:20px;font-weight:500;flex:1}
 button{font:inherit;color:inherit;cursor:pointer}
 .toggle{display:none;align-items:center;gap:4px;border:1px solid var(--divider-color,#ccc);background:none;border-radius:8px;padding:6px 10px;--mdc-icon-size:18px}
-.filters{margin-bottom:8px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.filters{margin-bottom:8px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .summary{color:var(--secondary-text-color);margin:4px 2px 8px;font-size:13px}
 .muted{color:var(--secondary-text-color)}.err{color:var(--error-color,#d93f2f)}
 .list{background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;overflow:hidden}
 .row{all:unset;box-sizing:border-box;width:100%;display:grid;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--divider-color);
-  grid-template-columns:96px 36px 1fr 1fr 1.2fr 1.4fr 32px;white-space:nowrap}
+  grid-template-columns:96px 36px 104px 1fr 1fr 1.2fr 1.4fr 32px;white-space:nowrap}
 button.row{cursor:pointer}button.row:hover{background:var(--secondary-background-color)}
 .row:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
 .row:last-child{border-bottom:none}
 .head{font-size:12px;color:var(--secondary-text-color);background:var(--secondary-background-color)}
 .c-energy,.c-cost,.c-unit_price{text-align:right}.c-unit_price{color:var(--secondary-text-color)}
 .c-status{display:flex;gap:4px;color:var(--secondary-text-color);--mdc-icon-size:18px}
-.c-location{--mdc-icon-size:22px;display:flex}.c-edit{color:var(--secondary-text-color);--mdc-icon-size:20px;display:flex;justify-content:center}
+.c-vehicle{overflow:hidden;text-overflow:ellipsis}.c-location{--mdc-icon-size:22px;display:flex}.c-edit{color:var(--secondary-text-color);--mdc-icon-size:20px;display:flex;justify-content:center}
 .empty{padding:16px;margin:0}.list>p{padding:16px;margin:0}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--secondary-text-color);margin:10px 2px;--mdc-icon-size:16px}
 .legend span{display:inline-flex;align-items:center;gap:4px}.legend b{font-weight:500}
@@ -297,8 +315,8 @@ textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;b
   .toggle{display:inline-flex}.filters{display:none}.filters.open{display:grid;grid-template-columns:1fr 1fr}
   .head{display:none}
   /* A phone row: date and place on top, numbers below. The row is still one button. */
-  .row{grid-template-columns:auto 28px 1fr auto;grid-template-areas:"date loc status edit" "energy cost unit unit";row-gap:2px;padding:10px 12px}
-  .c-date{grid-area:date;color:var(--secondary-text-color)}.c-location{grid-area:loc}.c-status{grid-area:status}.c-edit{grid-area:edit}
+  .row{grid-template-columns:auto 28px auto 1fr auto;grid-template-areas:"date loc veh status edit" "energy cost unit unit unit";row-gap:2px;padding:10px 12px}
+  .c-date{grid-area:date;color:var(--secondary-text-color)}.c-location{grid-area:loc}.c-vehicle{grid-area:veh;color:var(--secondary-text-color)}.c-status{grid-area:status}.c-edit{grid-area:edit}
   .c-energy{grid-area:energy;text-align:left}.c-cost{grid-area:cost;text-align:left}.c-unit_price{grid-area:unit}
 }
 `;

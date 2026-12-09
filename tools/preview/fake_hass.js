@@ -127,6 +127,10 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
       // Without a vehicle: all vehicles of the entry (the panel), oldest first.
       const rows = data?.vehicle === undefined ? [...sessionRows(now, "dev_car"), ...sessionRows(now, "dev_van")] : sessionRows(now, data.vehicle);
       rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      // start and end are dates, end inclusive (local midnight), as the action reads them.
+      const from = data?.start ? new Date(`${data.start}T00:00`).getTime() : -Infinity;
+      const to = data?.end ? new Date(`${data.end}T00:00`).getTime() + 864e5 : Infinity;
+      rows.splice(0, rows.length, ...rows.filter((r) => Date.parse(r.start) >= from && Date.parse(r.start) < to));
       return { context: {}, response: { sessions: empty ? [] : rows.filter((r) => !hass.deleted.has(r.session_id)) } };
     }
     if (service !== "get_monthly_totals") {

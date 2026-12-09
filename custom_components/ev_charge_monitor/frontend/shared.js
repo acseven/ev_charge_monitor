@@ -370,8 +370,17 @@ export function statusKeys(row) {
 
 export const SOURCES = ["live", "imported", "manual"];
 export const STATUSES = ["implausible", "confirmed", "cost_corrected", "to_complete", "verified", "divergent", "accepted"];
+const pad = (n) => String(n).padStart(2, "0");
 export const PERIODS = ["all", "month", "30d", "year"];
-export const NO_FILTER = { period: "all", location: "", source: "", status: "" };
+// The panel opens on this month, so a cold open does not load the whole history.
+export const NO_FILTER = { period: "month", vehicle: "", location: "", source: "", status: "" };
+
+/** First day of a period, local, as the YYYY-MM-DD of the `start` field of get_sessions; {} for "all". */
+export function periodRange(period, now = new Date()) {
+  const d = { month: new Date(now.getFullYear(), now.getMonth(), 1), year: new Date(now.getFullYear(), 0, 1),
+    "30d": new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30) }[period];
+  return d ? { start: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` } : {};
+}
 
 /** Config entries of the vehicles the panel shows: one get_sessions call for each. */
 export function panelEntries(hass) {
@@ -385,11 +394,12 @@ export function mergeRows(responses) {
     .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 }
 
-/** Rows that pass the filters: period, location id, source and status (a key of STATUSES). */
+/** Rows that pass the filters: period, vehicle name, location id, source and status (a key of STATUSES). */
 export function filterRows(rows, f = NO_FILTER, now = new Date()) {
   const from = { all: null, month: new Date(now.getFullYear(), now.getMonth(), 1), year: new Date(now.getFullYear(), 0, 1),
     "30d": new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30) }[f.period ?? "all"];
   return rows.filter((r) => (!from || Date.parse(r.start) >= from)
+    && (!f.vehicle || r.vehicle === f.vehicle)
     && (!f.location || r.location_id === f.location)
     && (!f.source || r.source === f.source)
     && (!f.status || statusKeys(r).includes(f.status)));
@@ -404,7 +414,6 @@ export function panelTotals(rows) {
   return { sessions: counted.length, kwh, cost, unit: unitPrice(cost, priced.reduce((a, r) => a + Number(r.energy_kwh), 0)) };
 }
 
-const pad = (n) => String(n).padStart(2, "0");
 /** "2026-12-09 21:04", local time: the same text for every language. */
 export function exportDate(iso) {
   const d = new Date(iso);

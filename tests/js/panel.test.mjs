@@ -11,7 +11,9 @@ import {
   exportTable,
   filterRows,
   locationMap,
+  NO_FILTER,
   mergeRows,
+  periodRange,
   panelEntries,
   panelRowActions,
   panelTotals,
@@ -253,4 +255,29 @@ test("ensureHaForm: returns at once when ha-form is defined; waits for it otherw
   await p;
   assert.equal(ready, true);
   delete globalThis.customElements;
+});
+
+test("the panel opens on this month; the period gives the start date sent to get_sessions", () => {
+  assert.equal(NO_FILTER.period, "month");
+  assert.deepEqual(periodRange("month", NOW), { start: "2026-12-01" });
+  assert.deepEqual(periodRange("30d", NOW), { start: "2026-11-09" });
+  assert.deepEqual(periodRange("year", NOW), { start: "2026-01-01" });
+  assert.deepEqual(periodRange("all", NOW), {});
+});
+
+test("get_sessions with that start returns only that period; the client filter agrees", async () => {
+  const hass = fakeHass({ now: NOW });
+  for (const period of ["month", "30d", "year"]) {
+    const { sessions } = (await hass.callService("ev_charge_monitor", "get_sessions", { config_entry_id: ENTRY, ...periodRange(period, NOW) }, undefined, false, true)).response;
+    assert.deepEqual(ids(mergeRows([{ entry: ENTRY, response: { sessions } }])), ids(filterRows(ROWS, { ...NO_FILTER, period }, NOW)));
+  }
+  const all = (await hass.callService("ev_charge_monitor", "get_sessions", { config_entry_id: ENTRY }, undefined, false, true)).response.sessions;
+  assert.equal(all.length, ROWS.length);
+});
+
+test("vehicle filter: by the vehicle name of the row", () => {
+  const f = (vehicle) => ids(filterRows(ROWS, { ...NO_FILTER, period: "all", vehicle }, NOW));
+  assert.deepEqual(f("Van").sort(), ["s_van_1", "s_van_2"]);
+  assert.equal(f("Car").length, ROWS.length - 2);
+  assert.equal(f("").length, ROWS.length);
 });
