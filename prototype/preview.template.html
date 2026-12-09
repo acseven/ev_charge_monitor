@@ -1,5 +1,5 @@
 <title>EV Charge Monitor cards</title>
-<meta name="claude:search" content="Clickable prototype of Home Assistant dashboard cards for an EV charging monitor, run on sample data. Pick a layout, a session action style, a chart and where the card lives, then copy one short line with the picks. Also shows a history panel sketch, the native-cards dashboard YAML and the design notes. Looks like an engineering datasheet with live card previews.">
+<meta name="claude:search" content="Clickable prototype of Home Assistant dashboard cards for an EV charging monitor, run on sample data. The card has a fixed header and tabs, and each session shows its price per kWh; pick the first tab, then copy one short line with the picks. Also shows a compact, icon-based history panel sketch, the native-cards dashboard YAML and the design notes. Looks like an engineering datasheet with live card previews.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -55,18 +55,26 @@ th{font-weight:600;color:var(--mute)}td.n,th.n{text-align:right;font-variant-num
 .tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
 .tabs .btn[aria-selected=true]{border-color:var(--co2);background:var(--zone);font-weight:600}
 pre.file{background:var(--zone);border-radius:8px;padding:12px;font:12.5px/1.5 ui-monospace,monospace;overflow:auto;max-height:520px;margin:8px 0 0}
+.ic{width:18px;height:18px;vertical-align:-4px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ic.warn{color:#c77700}.ic.ok{color:#2e9e5b}.ic.blue{color:var(--co2)}
+table.pt td{padding-block:4px}table.pt .ib{border:0;background:none;color:var(--ink);padding:6px;border-radius:6px;min-width:36px;min-height:36px}
+table.pt .ib:hover{background:var(--bg)}.legend{display:flex;flex-wrap:wrap;gap:4px 14px}.legend span{white-space:nowrap}
+.fixed{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 16px;margin:0 0 14px;padding:0;list-style:none}
+.fixed li{border-left:3px solid var(--co2);padding:2px 0 2px 10px;font-size:14px}.fixed b{font-family:"Space Grotesk",sans-serif;color:var(--co2);margin-right:6px}
 @media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.ch{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}table.pt .ed{display:none}table.pt tbody tr{cursor:pointer}}
 </style>
 
 <div class="band strip"><div class="wrap">
-  <div><h1>EV Charge Monitor cards</h1><p>R37 prototype on sample data. Pick per item, then send the line.</p></div>
+  <div><h1>EV Charge Monitor cards</h1><p>R37 prototype, revision 2, on sample data. Items 1–6 are decided; pick the open items, then send the line.</p></div>
   <div><div class="pick"><output id="line">R37</output><button class="btn" id="copy">Copy</button></div>
   <div class="small" id="copied" aria-live="polite">If Copy is blocked, select the line.</div></div>
 </div></div>
 
 <div class="band"><div class="wrap">
-  <h2>Choice items</h2>
+  <h2>Decided</h2>
+  <ul class="fixed" id="fixed"></ul>
+  <h2>Open choice items</h2>
   <div class="choices" id="choices"></div>
 </div></div>
 
@@ -75,7 +83,7 @@ pre.file{background:var(--zone);border-radius:8px;padding:12px;font:12.5px/1.5 u
     <label>Language <select id="lang"><option value="en">English</option><option value="pt">Português</option></select></label>
     <label>Card theme <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
     <label><input type="checkbox" id="charging" checked> Car charging</label>
-    <span class="small">Click a session row to set its cost, accept it or type readings.</span>
+    <span class="small">Open the Sessions tab and click a row: a dialog sets the cost, accepts the session or takes readings.</span>
   </div>
   <div class="canvas" id="canvas"><div class="cards" id="cards"></div></div>
 </div></div>
@@ -90,8 +98,9 @@ pre.file{background:var(--zone);border-radius:8px;padding:12px;font:12.5px/1.5 u
         <input type="month" id="fMonth" aria-label="Month">
         <button class="btn" id="export">Export TSV</button>
       </div>
-      <div class="scroll" style="max-height:300px;overflow:auto"><table><thead><tr><th>Start</th><th>Location</th><th class="n">kWh</th><th class="n">Cost</th><th>Source</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="scroll" style="max-height:340px;overflow:auto"><table class="pt"><thead><tr><th>Date</th><th title="Location">Loc.</th><th class="n">kWh</th><th class="n">€</th><th class="n">€/kWh</th><th title="Source and status">St.</th><th class="ed"></th></tr></thead><tbody id="rows"></tbody></table></div>
       <p class="small" id="ptotal"></p>
+      <p class="small legend" id="plegend"></p>
       <pre class="file" id="tsv" hidden></pre>
     </div></div>
 </div></div>
@@ -119,14 +128,20 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 // ---------------------------------------------------------------- choice items
-const CHOICES = [
-  { id: 1, name: "Card layout", key: "layout", opts: [["A", "Compact", "compact"], ["B", "Detailed", "detailed"], ["C", "Sessions first", "sessions"]], rec: "B" },
-  { id: 2, name: "Session actions", key: "actions", opts: [["A", "Inline form under the row", "inline"], ["B", "Dialog over the card", "dialog"]], rec: "A" },
-  { id: 3, name: "Monthly chart", key: "chart", opts: [["A", "Energy bars", "energy"], ["B", "Stacked per location", "location"], ["C", "Energy + cost line", "cost"]], rec: "B" },
-  { id: 4, name: "Where the card lives", opts: [["A", "Separate HACS Dashboard repo"], ["B", "This repo, served by the integration"]], rec: "B" },
+const FIXED = [
+  ["1B", "Detailed card, organised in tabs, with a fixed header: current session, or the last one"],
+  ["2B", "Session actions in a dialog"],
+  ["3B", "Monthly chart: bars stacked per location"],
+  ["4B", "Card lives in this repo, served by the integration"],
+  ["5", "Side panel “Carregamentos” ships in v0.3 with the card"],
+  ["6", "Data needs N2–N6 are added in v0.3"],
 ];
-const picks = { ...Object.fromEntries(CHOICES.map((c) => [c.id, c.rec])), ...(store.get("r37picks") || {}) };
-const val = (id) => CHOICES[id - 1].opts.find((o) => o[0] === picks[id])?.[2];
+$("fixed").innerHTML = FIXED.map(([k, t]) => `<li><b>${k}</b>${esc(t)}</li>`).join("");
+const CHOICES = [
+  { id: 7, name: "First tab shown", opts: [["A", "Month", "month"], ["B", "Sessions", "sessions"]], rec: "A" },
+];
+const saved = store.get("r37picks2") || {};
+const picks = Object.fromEntries(CHOICES.map((c) => [c.id, c.opts.some((o) => o[0] === saved[c.id]) ? saved[c.id] : c.rec]));
 
 function drawChoices() {
   $("choices").innerHTML = CHOICES.map((c) => `<div class="ch"><div><b>${c.id}. ${esc(c.name)}</b><div class="small">Recommended: ${c.rec}</div></div>
@@ -137,7 +152,7 @@ $("choices").addEventListener("click", (e) => {
   const b = e.target.closest(".opt");
   if (!b) return;
   picks[b.dataset.c] = b.dataset.k;
-  store.set("r37picks", picks);
+  store.set("r37picks2", picks);
   drawChoices();
   drawCards();
 });
@@ -207,7 +222,7 @@ function buildHass(lang, charging) {
     ["sensor", "contract_excess_km", "forecast_excess_km", "1350"],
     ["sensor", "contract_excess_cost", "forecast_excess_cost", "108"],
     ["sensor", "contract_max_km_day", "max_km_per_day", "63"],
-    ["event", "session", "session", String(eventTick)],
+    ["event", "session", "session", String(eventTick), (({ location, energy_kwh, cost, currency }) => ({ event_type: "session_ended", location, energy_kwh, cost, currency }))(sessions.at(-1))],
   ];
   const L = (p) => [
     ["sensor", "location_month_energy", "energy_this_month", String(sum(at(p), "energy_kwh"))],
@@ -256,13 +271,13 @@ async function callService(domain, service, data) {
 }
 
 // ---------------------------------------------------------------- cards
-const LAYOUTS = CHOICES[0].opts;
+const TABS = CHOICES[0].opts;
 function drawCards() {
-  $("cards").innerHTML = LAYOUTS.map(([k, label]) => `<div class="col ${picks[1] === k ? "on" : ""}"><header><b>1${k} ${esc(label)}</b>
-    <button class="btn" data-pick="${k}" aria-pressed="${picks[1] === k}">${picks[1] === k ? "Picked" : "Pick 1" + k}</button></header></div>`).join("");
+  $("cards").innerHTML = TABS.map(([k, label]) => `<div class="col ${picks[7] === k ? "on" : ""}"><header><b>7${k} First tab: ${esc(label)}</b>
+    <button class="btn" data-pick="${k}" aria-pressed="${picks[7] === k}">${picks[7] === k ? "Picked" : "Pick 7" + k}</button></header></div>`).join("");
   [...$("cards").children].forEach((col, i) => {
     const card = document.createElement("ev-charge-monitor-card");
-    card.setConfig({ device_id: "dev_car", layout: LAYOUTS[i][2], actions: val(2), chart: val(3), sessions: 5 });
+    card.setConfig({ device_id: "dev_car", tab: TABS[i][2], sessions: 8 });
     col.append(card);
   });
   push();
@@ -270,8 +285,8 @@ function drawCards() {
 $("cards").addEventListener("click", (e) => {
   const b = e.target.closest("[data-pick]");
   if (!b) return;
-  picks[1] = b.dataset.pick;
-  store.set("r37picks", picks);
+  picks[7] = b.dataset.pick;
+  store.set("r37picks2", picks);
   drawChoices();
   drawCards();
 });
@@ -293,18 +308,40 @@ const money = (v) => v.toLocaleString("en", { style: "currency", currency: "EUR"
 function filtered() {
   return sessions.filter((s) => (!$("fLoc").value || s.location_id === $("fLoc").value) && (!$("fSrc").value || s.source === $("fSrc").value) && (!$("fMonth").value || s.start.slice(0, 7) === $("fMonth").value)).slice().reverse();
 }
+// Line icons drawn for the sketch; the real panel uses the matching mdi icons (NOTES.md).
+const ICON = {
+  home: '<path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5"/>',
+  office: '<path d="M5 21V4h10v17M15 9h4v12M3 21h18M8 7h1M11 7h1M8 11h1M11 11h1M8 15h1M11 15h1"/>',
+  other: '<path d="M13 2L5 13h6l-1 9 8-11h-6z"/>',
+  imported: '<path d="M12 3v11M7 9l5 5 5-5M4 15v5h16v-5"/>',
+  manual: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h1M11 10h1M15 10h1M8 14h8"/>',
+  implausible: '<path d="M12 3l10 18H2zM12 10v5M12 18v.5"/>',
+  confirmed: '<path d="M4 12l5 5L20 6"/>',
+  cost_corrected: '<path d="M17 7a6 6 0 1 0 0 10M4 10h9M4 14h9"/>',
+  todo: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  edit: '<path d="M4 20 h4 L19 9 l-4-4 L4 16z M13 7 l4 4"/>',
+};
+const LABEL = { home: "Home", office: "Office", other: "Other / public", imported: "Imported", manual: "Manual", implausible: "Implausible", confirmed: "Confirmed", cost_corrected: "Cost corrected", todo: "To complete (meter)" };
+const TONE = { implausible: "warn", todo: "warn", confirmed: "ok", cost_corrected: "blue" };
+const ic = (k) => `<svg class="ic ${TONE[k] || ""}" viewBox="0 0 24 24" role="img" aria-label="${esc(LABEL[k] || k)}"><title>${esc(LABEL[k] || k)}</title>${ICON[k]}</svg>`;
+const status = (s) => [...(s.source === "imported" || s.source === "manual" ? [s.source] : []), ...["implausible", "confirmed", "cost_corrected"].filter((f) => s.flags.includes(f)), ...(toComplete.includes(s.session_id) ? ["todo"] : [])];
 function drawPanel() {
   const rows = filtered();
-  $("rows").innerHTML = rows.map((s) => `<tr><td>${new Date(s.start).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(s.location)}</td>
-    <td class="n">${s.energy_kwh.toFixed(1)}</td><td class="n">${money(s.cost)}</td><td>${esc(s.source)}${s.flags.includes("implausible") ? " · implausible" : ""}</td>
-    <td><button class="btn" data-edit="${esc(s.session_id)}" style="min-height:32px;padding:2px 10px">Edit</button></td></tr>`).join("");
+  $("rows").innerHTML = rows.map((s) => {
+    const d = new Date(s.start);
+    return `<tr data-edit="${esc(s.session_id)}"><td class="n">${pad(d.getDate())}/${pad(d.getMonth() + 1)} <span class="small">${pad(d.getHours())}:${pad(d.getMinutes())}</span></td><td>${ic(s.location_id)}</td>
+    <td class="n">${s.energy_kwh.toFixed(1)}</td><td class="n">${s.cost.toFixed(2)}</td><td class="n">${(s.cost / s.energy_kwh).toFixed(3)}</td><td>${status(s).map(ic).join(" ")}</td>
+    <td class="ed"><button class="ib" data-edit="${esc(s.session_id)}" aria-label="Edit session">${ic("edit")}</button></td></tr>`;
+  }).join("");
   const c = rows.filter(counts);
-  $("ptotal").textContent = `${c.length} sessions counted · ${c.reduce((a, s) => a + s.energy_kwh, 0).toFixed(1)} kWh · ${money(c.reduce((a, s) => a + s.cost, 0))}`;
+  const kwh = c.reduce((a, s) => a + s.energy_kwh, 0), eur = c.reduce((a, s) => a + s.cost, 0);
+  $("ptotal").textContent = `${c.length} sessions counted · ${kwh.toFixed(1)} kWh · ${money(eur)} · ${kwh ? (eur / kwh).toFixed(3) : "–"} €/kWh`;
 }
+$("plegend").innerHTML = Object.keys(LABEL).map((k) => `<span>${ic(k)} ${esc(LABEL[k])}</span>`).join("");
 ["fLoc", "fSrc", "fMonth"].forEach((id) => $(id).addEventListener("change", drawPanel));
 $("rows").addEventListener("click", (e) => {
   const b = e.target.closest("[data-edit]");
-  if (b) $("log").textContent = `panel sketch: edit ${b.dataset.edit} opens the same form as the card\n` + $("log").textContent;
+  if (b) $("log").textContent = `panel sketch: edit ${b.dataset.edit} opens the same session dialog as the card\n` + $("log").textContent;
 });
 $("export").addEventListener("click", () => {
   const rows = filtered().reverse();

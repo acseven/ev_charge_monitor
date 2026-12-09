@@ -55,6 +55,9 @@ views:
                 **Last session / Última sessão**: {{ state_attr(e, 'location') }} ·
                 {{ state_attr(e, 'energy_kwh') }} kWh ·
                 {{ state_attr(e, 'cost') }} {{ state_attr(e, 'currency') }} ·
+                {% set k = state_attr(e, 'energy_kwh') | float(0) %}
+                {% set c = state_attr(e, 'cost') %}
+                {{ (c / k) | round(3) if c is number and k > 0 else '–' }} {{ state_attr(e, 'currency') }}/kWh ·
                 {{ state_attr(e, 'duration_min') }} min ·
                 SoC +{{ state_attr(e, 'soc_gained') }} %
           - type: tile
