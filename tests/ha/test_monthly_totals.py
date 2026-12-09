@@ -15,6 +15,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
+from sqlalchemy.exc import SQLAlchemyError
 
 from custom_components.ev_charge_monitor import backfill
 from custom_components.ev_charge_monitor import services as services_module
@@ -389,9 +390,14 @@ async def test_session_at_removed_location(hass: HomeAssistant, zone, freezer) -
     assert float(hass.states.get(entity_id).state) == dec["energy_kwh"]
 
 
-async def test_recorder_unavailable(hass: HomeAssistant, zone, freezer, monkeypatch) -> None:
+@pytest.mark.parametrize("with_session", [True, False])
+async def test_recorder_not_loaded(
+    hass: HomeAssistant, zone, freezer, monkeypatch, with_session
+) -> None:
+    """No recorder: an error, also with no session (never zeros)."""
     entry = await _setup(hass, freezer)
-    await _store(hass, entry, _rec(datetime(2026, 12, 2, 9, tzinfo=dt_util.UTC), "6", "1.00"))
+    if with_session:
+        await _store(hass, entry, _rec(datetime(2026, 12, 2, 9, tzinfo=dt_util.UTC), "6", "1"))
 
     def not_loaded(hass):
         raise KeyError("recorder")
@@ -400,6 +406,43 @@ async def test_recorder_unavailable(hass: HomeAssistant, zone, freezer, monkeypa
     with pytest.raises(ServiceValidationError) as err:
         await _totals(hass, entry)
     assert err.value.translation_key == "recorder_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [(SQLAlchemyError("db"), ServiceValidationError), (ValueError("bug"), ValueError)],
+)
+async def test_query_failure(
+    hass: HomeAssistant, zone, freezer, monkeypatch, error, expected
+) -> None:
+    """A recorder error is recorder_unavailable; a programming error is not hidden."""
+    entry = await _setup(hass, freezer)
+    await _store(hass, entry, _rec(datetime(2026, 12, 2, 9, tzinfo=dt_util.UTC), "6", "1"))
+
+    def failing(*args):
+        raise error
+
+    monkeypatch.setattr(services_module, "statistics_during_period", failing)
+    with pytest.raises(expected):
+        await _totals(hass, entry)
+
+
+async def test_zone_change_rebuild_no_double(hass: HomeAssistant, zone, freezer) -> None:
+    """The row hour depends on the zone; the rebuild at start clears the old row."""
+    entry = await _setup(hass, freezer, tz="Asia/Kolkata")
+    # local 00:10 on 1 Dec: row at 19:00 UTC (the 18:00 floor is in November locally)
+    await _store(hass, entry, _rec(datetime(2026, 11, 30, 18, 40, tzinfo=dt_util.UTC), "4", "1"))
+    assert [h for h, _ in await _hourly(hass, _id("sessions"))] == [
+        datetime(2026, 11, 30, 19, tzinfo=dt_util.UTC)
+    ]
+    await hass.config.async_set_time_zone(LISBON)  # 18:40 UTC: Lisbon November, row at 18:00
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert [h for h, _ in await _hourly(hass, _id("sessions"))] == [
+        datetime(2026, 11, 30, 18, tzinfo=dt_util.UTC)
+    ]
+    response = await _totals(hass, entry)
+    assert sum(m["sessions"] for m in response["months"]) == 1
+    assert _month(response, "2026-11")["energy_kwh"] == 4
 
 
 async def test_unknown_entry(hass: HomeAssistant, zone, freezer) -> None:

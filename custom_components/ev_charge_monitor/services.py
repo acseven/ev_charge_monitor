@@ -13,12 +13,13 @@ import voluptuous as vol
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import service
 from homeassistant.util import dt as dt_util
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import backfill
 from .backfill import session_hours
@@ -812,15 +813,19 @@ async def _get_monthly_totals(call: ServiceCall) -> ServiceResponse:
     first = month_start(dt_util.utcnow())
     index = first.year * 12 + first.month - 1 - (call.data[ATTR_MONTHS] - 1)
     first = first.replace(year=index // 12, month=index % 12 + 1)
+    try:  # never silent zeros: no recorder, or a failed query, is an error
+        recorder = get_instance(hass)
+    except KeyError as err:  # not loaded
+        raise _error("recorder_unavailable") from err
     try:
         stats = (
-            await get_instance(hass).async_add_executor_job(
+            await recorder.async_add_executor_job(
                 statistics_during_period, hass, first, None, set(ids), "month", None, {"change"}
             )
             if ids
             else {}
         )
-    except Exception as err:  # not loaded (KeyError), or the query failed: never silent zeros
+    except (SQLAlchemyError, HomeAssistantError) as err:
         raise _error("recorder_unavailable") from err
     # month -> location -> [energy, cost, sessions]
     months: dict[str, dict[str, list[float]]] = {}
