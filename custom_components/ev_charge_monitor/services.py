@@ -19,6 +19,7 @@ from homeassistant.helpers import service
 from homeassistant.util import dt as dt_util
 
 from . import backfill
+from .access import require_admin
 from .backfill import session_hours
 from .const import DOMAIN, LOCATION_OTHER, LOCATION_UNKNOWN, SUBENTRY_LOCATION
 from .engine.costs import to_cents
@@ -271,6 +272,7 @@ def _check(meter: MeterLocation, session_id: str | None) -> dict[str, Any] | Non
 
 
 async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     meter = _meter(runtime, call.data[ATTR_LOCATION])
     try:
@@ -293,6 +295,7 @@ async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
 
 
 async def _edit_meter_reading(call: ServiceCall) -> ServiceResponse:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     meter, reading = _reading(runtime, call.data[ATTR_READING_ID])
     try:
@@ -309,12 +312,14 @@ async def _edit_meter_reading(call: ServiceCall) -> ServiceResponse:
 
 
 async def _delete_meter_reading(call: ServiceCall) -> None:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     meter, reading = _reading(runtime, call.data[ATTR_READING_ID])
     meter.delete_reading(reading)
 
 
 async def _set_session_meter(call: ServiceCall) -> ServiceResponse:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     sid = call.data[ATTR_SESSION_ID]
     rec = runtime.store.session(sid)
@@ -393,6 +398,7 @@ MATCH_SCHEMA = vol.Schema(
 
 async def _match_meter_readings(call: ServiceCall) -> ServiceResponse:
     """Auto-match standalone readings to sessions (plan 02, section 8.2); dry run by default."""
+    await require_admin(call.hass, call.context)
     meter = _meter(_runtime(call), call.data[ATTR_LOCATION])
     start, end = dt_util.as_utc(call.data[ATTR_START]), dt_util.as_utc(call.data[ATTR_END])
     if end <= start:
@@ -438,6 +444,7 @@ def _manual_location(runtime: EvRuntime, location: str | None) -> str:
 
 async def _add_session(call: ServiceCall) -> ServiceResponse:
     """One manual past session (plan 02, section 9): flags imported + manual, no alerts."""
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     vehicle_id = _vehicle_id(call.hass, runtime, call.data[ATTR_VEHICLE])
     start, end = dt_util.as_utc(call.data[ATTR_START]), dt_util.as_utc(call.data[ATTR_END])
@@ -548,6 +555,7 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
     and location totals count them; no session event, meter request or reminder; one summary
     notification.
     """
+    await require_admin(call.hass, call.context)
     hass, runtime = call.hass, _runtime(call)
     vehicle = runtime.vehicles[_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])]
     first_day, last_day = call.data[ATTR_START], call.data[ATTR_END]
@@ -657,6 +665,7 @@ async def _delete_session(call: ServiceCall) -> ServiceResponse:
     The vehicle and location series are cleared and rebuilt from the Store: an hour that only
     this session filled has no row in a rebuild, so a plain write would keep its old value.
     """
+    await require_admin(call.hass, call.context)
     runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
     store = runtime.store
     if (rec := store.session(sid)) is None:
@@ -731,6 +740,7 @@ ACCEPT_SESSION_SCHEMA = vol.Schema(_ENTRY | {vol.Required(ATTR_SESSION_ID): cv.s
 
 async def _accept_session(call: ServiceCall) -> ServiceResponse:
     """Accept an implausible imported session: it counts again and is never flagged again."""
+    await require_admin(call.hass, call.context)
     runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
     store = runtime.store
     if (rec := store.session(sid)) is None:
@@ -767,6 +777,7 @@ SET_SESSION_COST_SCHEMA = vol.Schema(
 
 async def _set_session_cost(call: ServiceCall) -> ServiceResponse:
     """Overwrite the cost of any stored session; energy, times and location stay."""
+    await require_admin(call.hass, call.context)
     runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
     if (rec := runtime.store.session(sid)) is None:
         raise _error("session_not_found")

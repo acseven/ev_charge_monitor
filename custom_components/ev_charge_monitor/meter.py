@@ -18,6 +18,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from . import backfill
+from .access import event_from_admin
 from .const import (
     CONF_CHECK_ABS_KWH,
     CONF_CHECK_BELOW_PCT,
@@ -847,11 +848,17 @@ class MeterLocation:
             persistent_notification.async_dismiss(self.hass, notification_id)
 
 
-@callback
-def async_handle_action_event(runtime: EvRuntime, event: Event) -> None:
-    """Route an EVCM_* notification action to its meter location."""
+async def async_handle_action_event(runtime: EvRuntime, event: Event) -> None:
+    """Route an EVCM_* notification action to its meter location; only the phone of an admin.
+
+    HA sets ``event.context`` from the phone registration (its owner), not from the payload. A
+    refused action changes nothing, keeps the tag for an administrator and sends no reply push.
+    """
     action = str(event.data.get("action", ""))
     if not action.startswith(ACTION_PREFIX):
+        return
+    if not await event_from_admin(runtime.hass, event.context):
+        _LOGGER.warning("Meter action refused: the phone owner is not an administrator")
         return
     verb, _, tag = action.removeprefix(ACTION_PREFIX).partition("_")
     info = runtime.store.notifications.get(tag)

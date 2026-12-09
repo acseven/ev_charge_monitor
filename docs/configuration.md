@@ -217,6 +217,21 @@ period. The contract values are not in diagnostics or logs.
 | `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. Each row has a `source`: `live`, `imported` or `manual`. |
 | `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. It can also move an imported session from `unknown` (see below). |
 
+### Who can use the actions
+
+Only an administrator can change sessions and readings. The edit actions (`import_sessions`,
+`add_session`, `delete_session`, `accept_session`, `set_session_cost`, `add_meter_reading`,
+`edit_meter_reading`, `delete_meter_reading`, `set_session_meter`, `match_meter_readings`) refuse a
+user that is not an administrator with an `Unauthorized` error, and change nothing. An automation
+or a script that runs on its own (no user) can still use them. The read actions (`get_sessions`,
+`export_meter_readings`) stay open to all users.
+
+The phone notification actions (**Use**, **Enter value**, **Fix reading**, **Accept**) work
+only when the phone is registered in the Companion app by an administrator. A tap from the phone
+of another user changes nothing: the log shows one warning, no reply is sent, and the
+notification stays, so an administrator can still answer it. Register the reading-request phone
+under an administrator.
+
 ### Implausible imported sessions
 
 An imported session is **implausible** when its average power (kWh divided by the time from
