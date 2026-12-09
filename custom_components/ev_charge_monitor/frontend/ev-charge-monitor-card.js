@@ -17,6 +17,7 @@ import {
   deviceEntities,
   deviceName,
   editorSchema,
+  ensureHaForm,
   entitySuggestion,
   findVehicle,
   h,
@@ -288,6 +289,13 @@ class EvChargeMonitorCardEditor extends HTMLElement {
   _render() {
     if (!this._hass || !this._config) return;
     if (!this.shadowRoot) {
+      if (!this._loaded) {
+        this._ready ??= ensureHaForm().then(() => {
+          this._loaded = true;
+          this._render();
+        });
+        return;
+      }
       this._form = h("ha-form");
       this._form.computeLabel = (schema) => t(this._hass, schema.name === "tab" ? "first_tab" : schema.name);
       this._form.addEventListener("value-changed", (e) => {

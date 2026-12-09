@@ -7,6 +7,7 @@ import {
   SessionDialog,
   canDelete,
   editorSchema,
+  ensureHaForm,
   exportTable,
   filterRows,
   locationMap,
@@ -17,6 +18,7 @@ import {
   toCsv,
   toMarkdown,
   toTsv,
+  unitText,
 } from "../../custom_components/ev_charge_monitor/frontend/shared.js";
 import { STRINGS } from "../../custom_components/ev_charge_monitor/frontend/strings.js";
 import { ENTRY, LOC_HOME, LOC_OFFICE, fakeHass, sessionRows } from "../../tools/preview/fake_hass.js";
@@ -202,4 +204,53 @@ test("location icon: the one of the location sensor, else a generic one", () => 
   assert.equal(map[LOC_HOME].color, PALETTE[0]);
   delete hass.entities[Object.keys(hass.entities).find((k) => k.includes("office_location_month"))].icon;
   assert.equal(locationMap(hass, ENTRY)[LOC_OFFICE].icon, "mdi:map-marker");
+});
+
+test("summary price: only the sessions with a cost count (10 kWh at 3 plus 20 kWh without cost = 0.300)", () => {
+  const rows = [{ energy_kwh: 10, cost: 3, flags: [] }, { energy_kwh: 20, cost: null, flags: ["manual"] }];
+  const t = panelTotals(rows);
+  assert.equal(t.kwh, 30);
+  assert.equal(t.unit, 0.3);
+  assert.equal(unitText(t.unit, 1, "EUR", "en"), unitText(3, 10, "EUR", "en"));
+});
+
+test("delete: two confirms at once make one call with dry_run false", async () => {
+  const hass = fakeHass({ now: NOW });
+  const { d, done } = dialog(hass, byId.s_car_2);
+  await d.requestDelete();
+  const [a, b] = await Promise.all([d.confirmDelete(), d.confirmDelete()]);
+  assert.deepEqual([a, b], [true, false]);
+  assert.equal(hass.calls.filter((c) => c.data.dry_run === false).length, 1);
+  assert.equal(done(), 1);
+});
+
+test("delete: a dry run with no response shows the error and no confirm step", async () => {
+  const hass = fakeHass({ now: NOW, language: "en" });
+  hass.callService = async () => undefined;
+  const { d } = dialog(hass, byId.s_car_1);
+  assert.equal(await d.requestDelete(), false);
+  assert.equal(d.step, "edit");
+  assert.equal(d.error, STRINGS.en.error_delete_preview);
+});
+
+test("CSV: a cell that starts with = + - @ gets a ' in front; TSV and Markdown stay as they are", () => {
+  const table = { head: ["A", "B"], body: [["=SUM(A1)", "+1"], ["-2", "@x"], ["ok", "a;b"]] };
+  assert.equal(toCsv(table, "en"), "A,B\r\n'=SUM(A1),'+1\r\n'-2,'@x\r\nok,a;b\r\n");
+  assert.equal(toTsv(table).split("\n")[1], "=SUM(A1)\t+1");
+  assert.equal(toMarkdown(table).split("\n")[2], "| =SUM(A1) | +1 |");
+});
+
+test("ensureHaForm: returns at once when ha-form is defined; waits for it otherwise", async () => {
+  globalThis.customElements = { get: () => true };
+  await ensureHaForm();
+  let defined;
+  globalThis.customElements = { get: () => undefined, whenDefined: () => new Promise((r) => (defined = r)) };
+  let ready = false;
+  const p = ensureHaForm().then(() => (ready = true));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(ready, false);
+  defined();
+  await p;
+  assert.equal(ready, true);
+  delete globalThis.customElements;
 });

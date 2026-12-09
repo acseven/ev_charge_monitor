@@ -432,12 +432,33 @@ export const toMarkdown = ({ head, body }) => {
 /** CSV: ";" when the decimal sign is a comma (a spreadsheet of that language opens it), else ",". */
 export function toCsv({ head, body }, language) {
   const sep = num(1.5, 1, language).includes(",") ? ";" : ",";
-  const cell = (c) => (String(c).includes(sep) || /["\n\r]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : String(c));
+  // A cell that starts with = + - @ would be a formula in a spreadsheet: a ' in front makes it text.
+  const safe = (c) => (/^[=+\-@]/.test(String(c)) ? `'${c}` : String(c));
+  const cell = (c) => {
+    const v = safe(c);
+    return v.includes(sep) || /["\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
   return [head, ...body].map((r) => r.map(cell).join(sep)).join("\r\n") + "\r\n";
 }
 
 /** Who sees what in a panel row. The dialog opens for everybody (read-only for a non-administrator). */
 export const panelRowActions = (row, edit) => ({ open: true, edit, remove: edit && canDelete(row, edit) });
+
+/**
+ * HA loads ha-form on demand. Properties set on the element before it is defined are lost, so wait for it.
+ * The card editor of an entities card imports ha-form; it is a real-HA check (no loader: wait 5 s at most).
+ */
+export async function ensureHaForm() {
+  if (customElements.get("ha-form")) return;
+  try {
+    const helpers = await window.loadCardHelpers?.();
+    const card = await helpers?.createCardElement({ type: "entities", entities: [] });
+    await card?.constructor?.getConfigElement?.();
+  } catch {
+    // fall through: the wait below decides
+  }
+  await Promise.race([customElements.whenDefined("ha-form"), new Promise((r) => setTimeout(r, 5000))]);
+}
 
 /** Schema of the card editor, for ha-form with selectors (EV-Q62). */
 export function editorSchema(hass, config, withContract) {
@@ -601,7 +622,8 @@ export class SessionDialog {
     if (!this.allowDelete || !canDelete(this.row, this.canEdit) || this.step !== "edit") return false;
     return this._guard(async () => {
       const res = await this.hass.callService(DOMAIN, "delete_session", { ...this._deleteBase, dry_run: true }, undefined, false, true);
-      this.preview = res?.response ?? { session: this.row, readings: [] };
+      if (!res?.response) throw new Error(t(this.hass, "error_delete_preview"));
+      this.preview = res.response;
       this.step = "confirm";
       this._showConfirm();
       return true;

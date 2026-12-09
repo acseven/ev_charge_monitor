@@ -17,6 +17,7 @@ import {
   lang,
   locale,
   locationMap,
+  ensureHaForm,
   locationOf,
   mergeRows,
   money,
@@ -51,7 +52,19 @@ class EvChargeMonitorPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._built) this._build();
+    if (!this._built) {
+      // HA loads ha-form on demand: build (and set properties on the forms) only when it is defined.
+      this._ready ??= ensureHaForm().then(() => {
+        this._build();
+        this._apply();
+      });
+      return;
+    }
+    this._apply();
+  }
+
+  _apply() {
+    const hass = this._hass;
     this._refresh ??= refresher(() => this._fetch());
     // Refresh when a Session event entity changes, as the card does.
     this._key = vehicleDevices(hass).map((d) => hass.states[deviceEntities(hass, d.id).session]?.state).join("|");
@@ -59,8 +72,10 @@ class EvChargeMonitorPanel extends HTMLElement {
     this._refresh.update(this._key);
     const sig = [locale(hass), canEdit(hass)].join("|");
     for (const form of Object.values(this._forms)) form.hass = hass;
-    if (sig !== this._sig) {
-      this._sig = sig;
+    // Rebuild the form when the language, the rights or the set of locations change.
+    const sig2 = `${sig}|${panelEntries(hass).flatMap((e) => Object.keys(locationMap(hass, e))).join(",")}`;
+    if (sig2 !== this._sig) {
+      this._sig = sig2;
       this._setupForm();
       this._render();
     }
@@ -76,7 +91,7 @@ class EvChargeMonitorPanel extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this._hass) this._refresh.update(this._key);
+    if (this._hass) this._refresh?.update(this._key);
   }
 
   async _fetch() {
@@ -164,7 +179,7 @@ class EvChargeMonitorPanel extends HTMLElement {
     const rows = filterRows(this._rows, this._filter);
     const totals = panelTotals(rows);
     this._summary.replaceChildren(
-      `${totals.sessions} ${t(hass, "sessions").toLowerCase()} · ${num(totals.kwh, 1, l)} kWh · ${money(totals.cost, cur, l)} · ${unitText(totals.cost, totals.kwh, cur, l)}`);
+      `${totals.sessions} ${t(hass, "sessions").toLowerCase()} · ${num(totals.kwh, 1, l)} kWh · ${money(totals.cost, cur, l)} · ${unitText(totals.unit, 1, cur, l)}`);
     this._list.replaceChildren(...(rows.length ? [this._header(), ...rows.map((r) => this._row(r, edit))]
       : [h("p", { class: "muted empty" }, t(hass, this._rows.length ? "no_match" : "no_sessions"))]));
     this._legend.replaceChildren(h("b", {}, t(hass, "legend")), ...Object.keys(ICONS).map((k) => h("span", {}, icon(hass, k), t(hass, k))));
