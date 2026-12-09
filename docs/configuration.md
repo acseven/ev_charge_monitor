@@ -40,7 +40,9 @@ Sessions outside every location use **Price at other / public locations** (integ
 The location sensors for this month (energy, cost, sessions, and the meter energy, losses and
 divergent count) include all sessions of the month: live, imported and manual, and a charge in
 progress once it is above the minimum session energy. An import, a manual session or a delete
-changes them at once. In the Energy dashboard, use only the location external statistic, not the
+changes them at once. Every location sensor has the attribute `location_id` (the same value as in the
+`get_sessions` rows). The sensor **To complete** also has `missing`: for each session, `start`, `end` or
+`both`. In the Energy dashboard, use only the location external statistic, not the
 location **Energy this month** sensor. A charge that spans midnight at the end of a
 month counts in the month in which it started: the location month sensors stop counting it at
 the rollover, and the export and the statistics put all of it in the old month.
@@ -178,7 +180,7 @@ The first four fields go together: fill all of them, or none (no contract).
 
 | Sensor | Value |
 | --- | --- |
-| Contract km used | Km since the start of the period (the contract year, or the full contract). Attributes: period start and end, and `year_start_estimated`. |
+| Contract km used | Km since the start of the period (the contract year, or the full contract). Attributes: period start and end, `limit` (the km limit of the period, in km), and `year_start_estimated`. |
 | Contract km left | Limit − km used. Negative: above the limit. |
 | Contract km forecast (90-day pace) | Km used + the km per day of the last 90 days × the days left. |
 | Contract km forecast (average pace) | Km used + the km per day since the contract start × the days left. |
@@ -202,7 +204,7 @@ period. The contract values are not in diagnostics or logs.
 
 | Action | What it does |
 | --- | --- |
-| `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. |
+| `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. Each row has a `meter` object at a meter location (`start` and `end` readings, `kwh`, `status`, `missing`), else `null`. |
 | `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
 | `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy and cost statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
