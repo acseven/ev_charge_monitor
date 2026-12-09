@@ -52,11 +52,6 @@ class EvChargeMonitorCard extends HTMLElement {
     return document.createElement("ev-charge-monitor-card-editor");
   }
 
-  // The card picker offers this card for an entity of this integration (Q8).
-  static getEntitySuggestion(hass, entityIds) {
-    return entitySuggestion(hass, entityIds);
-  }
-
   setConfig(config) {
     if (!config?.vehicle) throw new Error("vehicle: a vehicle device id is required");
     if (this._tab === undefined || config.tab !== this._config?.tab) this._tab = config.tab ?? "month";
@@ -148,7 +143,7 @@ class EvChargeMonitorCard extends HTMLElement {
 
   // The Contract tab shows only for a vehicle with a contract sensor; a saved "contract" tab falls back to Month.
   _tabKeys() {
-    return ["month", "sessions", "chart", ...(this._vehicle.ents.contract_km_used ? ["contract"] : [])];
+    return ["month", "sessions", "chart", ...(contractModel(this._hass, this._vehicle.ents) ? ["contract"] : [])];
   }
 
   _active() {
@@ -273,10 +268,18 @@ class EvChargeMonitorCardEditor extends HTMLElement {
 
   _change(name, value) {
     const config = { ...this._config, [name]: value };
-    if (name === "vehicle") delete config.entry; // the entry of the old vehicle does not fit the new one
+    if (name === "vehicle") {
+      delete config.entry; // the entry of the old vehicle does not fit the new one
+      if (config.tab === "contract" && !this._hasContract(value)) delete config.tab;
+    }
     if (name === "tab" && value === "month") delete config.tab; // month is the default
     this._config = config;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  _hasContract(vehicle) {
+    const v = findVehicle(this._hass, { vehicle });
+    return !!v && contractModel(this._hass, v.ents) !== null;
   }
 
   _render() {
@@ -285,17 +288,18 @@ class EvChargeMonitorCardEditor extends HTMLElement {
     const hass = this._hass;
     const select = (name, label, options, current) =>
       h("label", {}, label, h("select", { name, onchange: (e) => this._change(name, e.target.value) },
-        options.map(([value, text]) => h("option", { value, selected: value === current }, text))));
+        options.map(([value, text]) => h("option", { value, selected: value === current, disabled: value === "" }, text))));
     const vehicles = vehicleDevices(hass).map((d) => [d.id, deviceName(d)]);
     // hass changes on every state change in HA: rebuild the form only when its content changes (an open list stays open).
-    const sig = JSON.stringify([locale(hass), vehicles, this._config]);
+    const withContract = this._hasContract(this._config.vehicle);
+    const sig = JSON.stringify([locale(hass), vehicles, this._config, withContract]);
     if (sig === this._sig) return;
     this._sig = sig;
     const known = vehicles.some(([id]) => id === this._config.vehicle);
     this.shadowRoot.querySelector("form")?.remove();
     this.shadowRoot.append(h("form", {},
       select("vehicle", t(hass, "vehicle"), known ? vehicles : [["", "–"], ...vehicles], known ? this._config.vehicle : ""),
-      select("tab", t(hass, "first_tab"), ["month", "sessions", "chart", "contract"].map((k) => [k, t(hass, k)]), this._config.tab ?? "month")));
+      select("tab", t(hass, "first_tab"), ["month", "sessions", "chart", ...(withContract ? ["contract"] : [])].map((k) => [k, t(hass, k)]), this._config.tab ?? "month")));
   }
 }
 
@@ -359,5 +363,7 @@ if (!customElements.get("ev-charge-monitor-card")) {
     type: "ev-charge-monitor-card",
     name: "EV Charge Monitor",
     description: "Current or last session, then tabs: month, sessions, monthly chart and contract.",
+    // HA reads this from the customCards entry and passes one entity id (Q8).
+    getEntitySuggestion: (hass, entityId) => entitySuggestion(hass, entityId),
   });
 }

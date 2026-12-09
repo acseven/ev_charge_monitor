@@ -108,10 +108,10 @@ if (q.get("editor") || q.get("picker")) {
     editor.hass = hass;
     box.append(title("EV Charge Monitor"), editor);
   } else {
-    // What the picker does: ask the card class for a suggestion for the entity, then show that card.
+    // What the picker does: ask the customCards entry for a suggestion for one entity id, then show that card.
     const entityId = Object.keys(hass.entities).find((id) => hass.entities[id].device_id === "dev_car" && id.endsWith("_month_energy"));
-    const hit = card0.getEntitySuggestion(hass, [entityId]);
     const info = (window.customCards || []).find((c) => c.type === "ev-charge-monitor-card");
+    const hit = info.getEntitySuggestion(hass, entityId);
     box.append(title("Suggested cards for " + entityId));
     const card = document.createElement("ev-charge-monitor-card");
     card.setConfig(hit.config);

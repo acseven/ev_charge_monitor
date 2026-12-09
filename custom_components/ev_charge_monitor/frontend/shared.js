@@ -248,19 +248,25 @@ export const CHART = { width: 300, height: 120, left: 18, top: 10, gap: 4, botto
  */
 export function chartModel(totals, locs, labels, language) {
   const months = (totals?.months ?? []).slice(-CHART.months);
-  const order = Object.keys(locs);
-  for (const m of months) for (const l of m.locations ?? []) if (!order.includes(l.location_id)) order.push(l.location_id);
-  const named = {};
-  for (const m of months) for (const l of m.locations ?? []) named[l.location_id] ??= l;
-  const legend = order.map((id) => ({ id, ...locationOf(named[id] ?? { location_id: id }, locs, labels) }));
-  const max = Math.max(1, ...months.map((m) => Number(m.energy_kwh) || 0));
+  const kwhOf = (l) => Math.max(0, Number(l.energy_kwh) || 0);
+  // Legend: the locations that have energy in these months. Configured ones first (device order),
+  // then other, then unknown (the order of PALETTE above); a location that was removed comes before other.
+  const seen = {};
+  for (const m of months) for (const l of m.locations ?? []) if (kwhOf(l) > 0) seen[l.location_id] ??= l;
+  const rank = (id) => (id === OTHER ? 1 : id === UNKNOWN ? 2 : 0);
+  const configured = Object.keys(locs).filter((id) => seen[id]);
+  const rest = Object.keys(seen).filter((id) => !locs[id]).sort((a, b) => rank(a) - rank(b));
+  const legend = [...configured, ...rest].map((id) => ({ id, ...locationOf(seen[id], locs, labels) }));
+  // The bars are the positive location rows, so the scale and the totals come from them, not from the month total.
+  const sums = months.map((m) => legend.reduce((a, g) => a + (m.locations ?? []).filter((x) => x.location_id === g.id).reduce((b, x) => b + kwhOf(x), 0), 0));
+  const max = Math.max(1, ...sums);
   const plot = CHART.height - CHART.top;
   const slot = (CHART.width - CHART.left) / CHART.months;
   const bars = months.map((m, i) => {
     let y = CHART.height;
     const segments = [];
     for (const l of legend) {
-      const kwh = Number((m.locations ?? []).find((x) => x.location_id === l.id)?.energy_kwh) || 0;
+      const kwh = (m.locations ?? []).filter((x) => x.location_id === l.id).reduce((a, x) => a + kwhOf(x), 0);
       const height = (kwh / max) * plot;
       if (!(height > 0)) continue;
       y -= height;
@@ -268,11 +274,11 @@ export function chartModel(totals, locs, labels, language) {
     }
     const [yy, mm] = m.month.split("-").map(Number);
     return {
-      month: m.month, kwh: Number(m.energy_kwh) || 0, x: CHART.left + i * slot + CHART.gap / 2, width: slot - CHART.gap,
+      month: m.month, kwh: sums[i], x: CHART.left + i * slot + CHART.gap / 2, width: slot - CHART.gap,
       label: new Date(yy, mm - 1, 1).toLocaleDateString(language, { month: "narrow" }), segments,
     };
   });
-  return { bars, legend, max, empty: bars.every((b) => b.kwh === 0) };
+  return { bars, legend, max, empty: sums.every((v) => v === 0) };
 }
 
 /** Text alternative of the chart: one line with the energy of each month. */
@@ -284,16 +290,18 @@ export function chartText(model, title, language) {
 // ------------------------------------------------------------------ contract (S6)
 
 /**
- * Contract tab model, or null when the vehicle has no contract sensor (the tab is hidden).
+ * Contract tab model, or null when the vehicle has no contract (the tab is hidden): no contract sensor,
+ * or its state is missing, unknown, unavailable or restored.
  * The km limit is the `limit` attribute of Contract km used (N4); null when the attribute is missing.
  * `elapsed` is the part of the contract period that is over (0 to 1), for the pace marker.
  */
 export function contractModel(hass, ents, now = new Date()) {
-  if (!ents?.contract_km_used) return null;
-  const used = stateOf(hass, ents.contract_km_used);
+  const used = stateOf(hass, ents?.contract_km_used);
+  // No state, or a state restored for an orphaned entity (the contract was removed): no contract, no tab.
+  if (!used || used.attributes?.restored) return null;
   const val = (k) => stateOf(hass, ents[k])?.state;
   const a = used?.attributes ?? {};
-  const usedKm = used ? Number(used.state) : NaN;
+  const usedKm = Number(used.state);
   const limit = isNum(a.limit) ? Number(a.limit) : null;
   const start = Date.parse(a.period_start), end = Date.parse(a.period_end);
   const elapsed = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : null;
@@ -312,20 +320,18 @@ export function contractModel(hass, ents, now = new Date()) {
 export const CARD_TYPE = "custom:ev-charge-monitor-card";
 
 /**
- * Suggestion of the card picker for a list of entity ids (Q8): the card of the vehicle of the first
- * entity of this integration. An entity of a location device suggests the first vehicle of its entry.
- * Any other entity: null. Uses the entity registry only (rule 4).
+ * Suggestion of the card picker (Q8), as HA asks it: `getEntitySuggestion(hass, entityId)` on the
+ * window.customCards entry, with one entity id. The card of the vehicle of an entity of this integration;
+ * an entity of a location suggests the first vehicle of its entry. Any other entity: null.
+ * Uses the entity registry only (rule 4).
  */
-export function entitySuggestion(hass, entityIds) {
-  for (const id of entityIds || []) {
-    const e = hass?.entities?.[id];
-    if (e?.platform !== DOMAIN || !e.device_id) continue;
-    const device = hass.devices?.[e.device_id];
-    const own = vehicleDevices(hass).find((d) => d.id === e.device_id);
-    const vehicle = own ?? vehicleDevices(hass).find((d) => d.config_entries?.some((c) => device?.config_entries?.includes(c)));
-    if (vehicle) return { config: { type: CARD_TYPE, vehicle: vehicle.id } };
-  }
-  return null;
+export function entitySuggestion(hass, entityId) {
+  const e = hass?.entities?.[entityId];
+  if (e?.platform !== DOMAIN || !e.device_id) return null;
+  const entries = hass.devices?.[e.device_id]?.config_entries ?? [];
+  const vehicles = vehicleDevices(hass);
+  const vehicle = vehicles.find((d) => d.id === e.device_id) ?? vehicles.find((d) => d.config_entries?.some((c) => entries.includes(c)));
+  return vehicle ? { config: { type: CARD_TYPE, vehicle: vehicle.id } } : null;
 }
 
 // ------------------------------------------------------------------ sessions (S5)

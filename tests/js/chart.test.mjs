@@ -53,7 +53,7 @@ test("chart: the colours are those of the Month tab (locationOf)", () => {
   ]));
   const m = chartModel(data, locs, STRINGS.pt, "pt-PT");
   assert.deepEqual(m.legend.map((l) => [l.id, l.name, l.color]), [
-    [LOC_HOME, "Home", PALETTE[0]], [LOC_OFFICE, "Office", PALETTE[1]], ["other", "Outro / público", GREY], ["gone", "Closed", GREY],
+    [LOC_HOME, "Home", PALETTE[0]], ["gone", "Closed", GREY], ["other", "Outro / público", GREY],
   ]);
   assert.deepEqual(m.bars[0].segments.map((s) => s.color), [PALETTE[0], GREY, GREY]);
 });
@@ -119,30 +119,80 @@ test("contract: the km limit is the limit attribute (N4), not used + left", () =
   assert.equal(contractModel(hass, ents, NOW).pct, 100);
 });
 
-test("contract: a missing or unavailable state shows no number, not 0", () => {
+test("contract: no tab when the state is missing, unavailable, or restored (orphaned entity)", () => {
   const hass = fakeHass({ now: NOW });
   const ents = findVehicle(hass, { vehicle: "dev_car" }).ents;
-  hass.states[ents.contract_km_used].state = "unavailable";
+  const state = hass.states[ents.contract_km_used];
+  assert.notEqual(contractModel(hass, ents, NOW), null);
+  hass.states[ents.contract_km_used] = { ...state, attributes: { ...state.attributes, restored: true } };
+  assert.equal(contractModel(hass, ents, NOW), null);
+  hass.states[ents.contract_km_used] = { ...state, state: "unavailable" };
+  assert.equal(contractModel(hass, ents, NOW), null);
+  hass.states[ents.contract_km_used] = { ...state, state: "unknown" };
+  assert.equal(contractModel(hass, ents, NOW), null);
+  delete hass.states[ents.contract_km_used];
+  assert.equal(contractModel(hass, ents, NOW), null);
+  // A tile state that is missing shows no number (the model keeps it undefined), not 0.
+  hass.states[ents.contract_km_used] = state;
   hass.states[ents.contract_km_left].state = "unknown";
-  const c = contractModel(hass, ents, NOW);
-  assert.deepEqual([c.used, c.left, c.pct], [null, undefined, 0]);
+  assert.equal(contractModel(hass, ents, NOW).left, undefined);
 });
 
-test("getEntitySuggestion: a config for an entity of this integration, null for any other", () => {
+test("getEntitySuggestion: HA asks with one entity id; a config for our entity, null for any other", () => {
   const hass = fakeHass({ now: NOW });
   const want = (vehicle) => ({ config: { type: "custom:ev-charge-monitor-card", vehicle } });
-  assert.deepEqual(entitySuggestion(hass, [ent("car", "month_energy")]), want("dev_car"));
-  assert.deepEqual(entitySuggestion(hass, [ent("van", "charging")]), want("dev_van"));
-  // The first entity of ours wins, whatever comes before it.
-  assert.deepEqual(entitySuggestion(hass, ["light.kitchen", ent("van", "session"), ent("car", "session")]), want("dev_van"));
+  assert.deepEqual(entitySuggestion(hass, ent("car", "month_energy")), want("dev_car"));
+  assert.deepEqual(entitySuggestion(hass, ent("van", "charging")), want("dev_van"));
   // A location entity: the first vehicle of the same entry.
-  assert.deepEqual(entitySuggestion(hass, [ent("home", "location_month_energy")]), want("dev_car"));
-  // Other platform on a device of the same entry, unknown ids, no list.
-  assert.equal(entitySuggestion(hass, [ent("other", "month_energy")]), null);
-  assert.equal(entitySuggestion(hass, ["light.kitchen", "sensor.car_power"]), null);
-  assert.equal(entitySuggestion(hass, []), null);
-  assert.equal(entitySuggestion(hass, undefined), null);
-  assert.equal(entitySuggestion({}, [ent("car", "month_energy")]), null);
+  assert.deepEqual(entitySuggestion(hass, ent("home", "location_month_energy")), want("dev_car"));
+  // Other platform on a device of the same entry, unknown ids, no id.
+  assert.equal(entitySuggestion(hass, ent("other", "month_energy")), null);
+  for (const id of ["light.kitchen", "sensor.car_power", "", undefined, null]) assert.equal(entitySuggestion(hass, id), null, String(id));
+  assert.equal(entitySuggestion({}, ent("car", "month_energy")), null);
+});
+
+test("getEntitySuggestion is on the window.customCards entry, not only on the class", async () => {
+  const hass = fakeHass({ now: NOW });
+  globalThis.window = { customCards: [] };
+  globalThis.customElements = { get: () => undefined, define() {} };
+  globalThis.HTMLElement = class {};
+  await import("../../custom_components/ev_charge_monitor/frontend/ev-charge-monitor-card.js");
+  const entry = window.customCards.find((c) => c.type === "ev-charge-monitor-card");
+  assert.equal(typeof entry.getEntitySuggestion, "function");
+  assert.deepEqual(entry.getEntitySuggestion(hass, ent("car", "month_energy")).config.vehicle, "dev_car");
+  assert.equal(entry.getEntitySuggestion(hass, "light.kitchen"), null);
+});
+
+test("chart: the scale comes from the positive rows that are drawn, not from the month total", () => {
+  const hass = fakeHass({ now: NOW });
+  const locs = locationMap(hass, ENTRY);
+  const plot = CHART.height - CHART.top;
+  // Nov: total says 500, rows add up to 40, one row is negative. Dec: rows add up to 80.
+  const data = totals(
+    { month: "2026-11", sessions: 2, energy_kwh: 500, cost: 0, locations: [
+      { location_id: LOC_HOME, energy_kwh: 40 }, { location_id: LOC_OFFICE, energy_kwh: -5 }] },
+    month("2026-12", [{ location_id: LOC_HOME, energy_kwh: 80 }]),
+  );
+  const m = chartModel(data, locs, STRINGS.en, "en");
+  assert.equal(m.max, 80);
+  assert.deepEqual(m.bars.map((b) => b.kwh), [40, 80]);
+  assert.equal(m.bars[1].segments[0].height, plot); // the tallest bar fills the plot
+  assert.equal(m.bars[0].segments.length, 1); // no segment for a negative row
+  assert.deepEqual(m.legend.map((l) => l.id), [LOC_HOME]);
+  // A month total with no usable rows is an empty chart.
+  assert.equal(chartModel(totals({ month: "2026-12", energy_kwh: 90, locations: [] }), locs, STRINGS.en, "en").empty, true);
+});
+
+test("chart: the legend lists only locations with energy; configured, removed, other, unknown", () => {
+  const hass = fakeHass({ now: NOW });
+  const locs = locationMap(hass, ENTRY);
+  const data = totals(month("2026-12", [
+    { location_id: "unknown", energy_kwh: 1 }, { location_id: "other", energy_kwh: 2 }, { location_id: "gone", location: "Closed", energy_kwh: 3 },
+    { location_id: LOC_OFFICE, energy_kwh: 4 }, { location_id: LOC_HOME, energy_kwh: 0 },
+  ]));
+  const m = chartModel(data, locs, STRINGS.en, "en");
+  assert.deepEqual(m.legend.map((l) => l.id), [LOC_OFFICE, "gone", "other", "unknown"]);
+  assert.deepEqual(m.bars[0].segments.map((s) => s.id), [LOC_OFFICE, "gone", "other", "unknown"]);
 });
 
 test("S6 strings: every new key exists in en and pt", () => {
