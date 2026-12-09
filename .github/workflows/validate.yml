@@ -33,3 +33,18 @@ jobs:
           persist-credentials: false
       # The SHA pins action.yml only; it runs the mutable image ghcr.io/home-assistant/hassfest (latest) (accepted: no secrets, read-only token, no pull_request_target).
       - uses: home-assistant/actions/hassfest@86d4564712fa02543c808e3a693dd04f9d3f8361 # untagged, 2026-10-26
+
+  js:
+    name: JS
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned by SHA (tag v7.0.1); no credentials kept.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node of the runner image: no setup action, no install, no dependency.
+      - run: node --version
+      - run: for f in custom_components/ev_charge_monitor/frontend/*.js; do node --check "$f"; done
+      - run: node --test tests/js/*.test.mjs  # files, not the folder: Node 24 takes a folder as one module
