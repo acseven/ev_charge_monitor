@@ -123,7 +123,7 @@ class EvChargeMonitorCard extends HTMLElement {
     const line = s.running
       ? [s.location, `${num(s.minutes, 0, l)} min`, `SoC +${num(s.soc, 0, l)} %`, s.eta ? `${t(hass, "eta")} ${time(s.eta, l)}` : null]
       : [s.location, shortDateTime(s.end, l)];
-    return h("div", { class: s.running ? "now on" : "now" },
+    return h("div", { class: "now" },
       h("span", { class: s.running ? "chip on" : "chip" }, t(hass, s.running ? "charging" : "last_session")),
       big, h("div", { class: "muted" }, line.filter(Boolean).join(" · ")));
   }
@@ -168,7 +168,6 @@ const CSS = `
 ha-card{display:block;padding:12px 16px 16px;font-size:14px;line-height:1.4}
 .title{font-size:18px;font-weight:500;margin-bottom:6px}
 .now{background:var(--secondary-background-color,#f5f5f5);border-radius:10px;padding:8px 10px}
-.now.on{box-shadow:inset 3px 0 0 var(--success-color,#43a047)}
 .big{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;margin:4px 0 2px}
 .big b{font-size:20px;font-weight:500;white-space:nowrap}.big span{white-space:nowrap;font-weight:500}
 .chip{font-size:11px;padding:1px 8px;border-radius:10px;background:var(--divider-color,#e0e0e0);font-weight:500}
