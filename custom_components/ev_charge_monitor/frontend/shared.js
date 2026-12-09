@@ -76,6 +76,18 @@ export function time(iso, language) {
   return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Day and month: "09/12" (pt), "12/09" (en). */
+export function shortDate(iso, language) {
+  if (!iso || Number.isNaN(Date.parse(iso))) return "–";
+  return new Date(iso).toLocaleDateString(language, { day: "2-digit", month: "2-digit" });
+}
+
+/** "9 de dez. de 2026, 21:04" (pt), "Dec 9, 2026, 9:04 PM" (en). */
+export function longDateTime(iso, language) {
+  if (!iso || Number.isNaN(Date.parse(iso))) return "–";
+  return new Date(iso).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
+}
+
 /** "dezembro de 2026" from "2026-12". */
 export function monthName(key, language) {
   const [y, m] = key.split("-").map(Number);
@@ -129,6 +141,13 @@ export function locationMap(hass, entry) {
   return map;
 }
 
+/** Name and colour of a row with `location_id` and `location`: the device (N6), other / unknown, else the stored name. */
+export function locationOf(row, locs, labels) {
+  const known = locs[row.location_id];
+  const special = row.location_id === OTHER || row.location_id === UNKNOWN;
+  return { name: known?.name ?? (special ? labels[row.location_id] : row.location), color: known?.color ?? GREY };
+}
+
 // ------------------------------------------------------------------ data
 
 /** get_monthly_totals data of a card: always filtered to its vehicle (Q10). */
@@ -179,10 +198,8 @@ export function monthModel(hass, ents, totals, locs, labels, now = new Date()) {
   const cost = val("month_cost");
   const month = totals?.months?.at(-1);
   const rows = (month?.locations ?? []).map((l) => {
-    const known = locs[l.location_id];
-    const special = l.location_id === OTHER || l.location_id === UNKNOWN;
-    const name = known?.name ?? (special ? labels[l.location_id] : l.location);
-    return { id: l.location_id, name, sessions: l.sessions, kwh: l.energy_kwh, cost: l.cost, color: known?.color ?? GREY };
+    const { name, color } = locationOf(l, locs, labels);
+    return { id: l.location_id, name, sessions: l.sessions, kwh: l.energy_kwh, cost: l.cost, color };
   });
   const live = headerSession(hass, ents);
   const liveStart = Date.parse(stateOf(hass, ents.session_energy)?.attributes?.last_reset);
@@ -218,3 +235,267 @@ export function refresher(fetch, delay = REFRESH_AGAIN_MS) {
     },
   };
 }
+
+// ------------------------------------------------------------------ sessions (S5)
+
+export const SESSIONS_SHOWN = 10;
+
+/** get_sessions data of a card: the last sessions of its vehicle. */
+export function sessionsRequest(vehicle) {
+  return { config_entry_id: vehicle.entry, vehicle: vehicle.device.id, limit: SESSIONS_SHOWN };
+}
+
+/** Status icon of each strings.js key (prototype/NOTES.md icon map, plus the meter status of N3). */
+export const ICONS = {
+  imported: "mdi:tray-arrow-down",
+  manual: "mdi:keyboard",
+  implausible: "mdi:alert",
+  confirmed: "mdi:check",
+  cost_corrected: "mdi:currency-eur",
+  to_complete: "mdi:clock-outline",
+  verified: "mdi:check-circle-outline",
+  divergent: "mdi:alert-circle-outline",
+  accepted: "mdi:check-circle",
+};
+
+/** Status keys of a get_sessions row: source, flags, then the meter status (N3). */
+export function statusKeys(row) {
+  const keys = row.source === "imported" || row.source === "manual" ? [row.source] : [];
+  for (const f of ["implausible", "confirmed", "cost_corrected"]) if (row.flags?.includes(f)) keys.push(f);
+  if (row.meter?.status in ICONS) keys.push(row.meter.status);
+  return keys;
+}
+
+// ------------------------------------------------------------------ session dialog (S5; S7 reuses it)
+
+/** The UI follows the server gate (plan 3.2); the server is the real check. */
+export const canEdit = (hass) => hass?.user?.is_admin === true;
+
+/** What the dialog offers for a row. Nothing for a user who is not an administrator. */
+export function dialogActions(row, edit) {
+  if (!edit) return { cost: false, readings: false, accept: [] };
+  const accept = [];
+  if (row.flags?.includes("implausible")) accept.push("accept_session");
+  if (row.meter?.status === "divergent") accept.push("accept_divergent");
+  return { cost: true, readings: Boolean(row.meter), accept };
+}
+
+/** null for an empty field; a number >= 0; else throws "invalid_number". A comma is a decimal sign. */
+function field(v) {
+  const s = String(v ?? "").trim().replace(",", ".");
+  if (s === "") return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) throw new Error("invalid_number");
+  return n;
+}
+
+/** Service calls of a Save, as [service, data]: only the changed values. Throws "invalid_number". */
+export function saveCalls(entry, row, values) {
+  const base = { config_entry_id: entry, session_id: row.session_id };
+  const calls = [];
+  const cost = field(values.cost);
+  if (cost !== null && cost !== row.cost) calls.push(["set_session_cost", { ...base, cost }]);
+  if (row.meter) {
+    const meter = {};
+    for (const k of ["start", "end"]) {
+      const v = field(values[`${k}_reading`]);
+      if (v !== null && v !== row.meter[k]?.value_kwh) meter[`${k}_reading`] = v;
+    }
+    if (Object.keys(meter).length) calls.push(["set_session_meter", { ...base, ...meter }]);
+  }
+  return calls;
+}
+
+/** The call of an accept button: an implausible session, or a divergent meter check. */
+export function acceptCall(entry, row, kind) {
+  const base = { config_entry_id: entry, session_id: row.session_id };
+  return kind === "accept_session" ? ["accept_session", base] : ["set_session_meter", { ...base, accept: true }];
+}
+
+/** Text of a refused call. The admin gate (S1b) has its own text; else HA's translation, else the message. */
+export function errorText(hass, err) {
+  if (err?.translation_key === "admin_required" || err?.code === "unauthorized") return t(hass, "admin_required");
+  const key = err?.translation_key && `component.${err.translation_domain || DOMAIN}.exceptions.${err.translation_key}.message`;
+  return (key && hass?.localize?.(key)) || err?.message || String(err);
+}
+
+/** Element with attributes and children (strings become text nodes). `on*` functions are listeners. No innerHTML. */
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "style") Object.assign(el.style, v);
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
+  }
+  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+/** An mdi icon with a tooltip and a label. */
+export function icon(hass, key) {
+  const label = t(hass, key);
+  return h("ha-icon", { icon: ICONS[key], title: label, "aria-label": label, role: "img" });
+}
+
+/**
+ * The session dialog: a native <dialog> (focus trap, Escape, top layer) with its own style, so
+ * the card and the panel (S7) both use it. `onDone` runs after each call attempt: the caller
+ * fetches again. A refused call keeps the dialog open with the error.
+ */
+export class SessionDialog {
+  constructor({ hass, entry, row, locs = {}, onDone }) {
+    Object.assign(this, { hass, entry, row, locs, onDone, error: null, busy: false, el: null });
+  }
+
+  get canEdit() {
+    return canEdit(this.hass);
+  }
+
+  /** Save: the changed values. Nothing to change closes the dialog. */
+  async submit(values) {
+    let calls;
+    try {
+      calls = saveCalls(this.entry, this.row, values);
+    } catch {
+      return this._fail(t(this.hass, "invalid_number"));
+    }
+    if (!calls.length) return this.close(), true;
+    return this.run(calls);
+  }
+
+  accept(kind) {
+    return this.run([acceptCall(this.entry, this.row, kind)]);
+  }
+
+  /** Calls in order; stops at the first refusal. Never calls for a user who is not an administrator. */
+  async run(calls) {
+    if (!this.canEdit || this.busy) return false;
+    this.busy = true;
+    this.error = null;
+    this._update();
+    try {
+      for (const [service, data] of calls) await this.hass.callService(DOMAIN, service, data, undefined, false);
+      this.close();
+      return true;
+    } catch (err) {
+      return this._fail(errorText(this.hass, err));
+    } finally {
+      this.busy = false;
+      this._update();
+      this.onDone?.();
+    }
+  }
+
+  _fail(text) {
+    this.error = text;
+    this._update();
+    return false;
+  }
+
+  open(parent) {
+    this.el = this._build();
+    this.el.addEventListener("close", () => this.el?.remove());
+    // A tap on the backdrop closes: the content fills the dialog box, so only the backdrop hits it.
+    this.el.addEventListener("click", (e) => e.target === this.el && this.close());
+    parent.append(this.el);
+    this.el.showModal?.();
+    return this;
+  }
+
+  close() {
+    this.el?.close?.();
+    this.el?.remove();
+  }
+
+  _update() {
+    if (!this.el) return;
+    const err = this.el.querySelector(".evd-err");
+    err.textContent = this.error ?? "";
+    err.hidden = !this.error;
+    for (const b of this.el.querySelectorAll("button[data-act]")) b.disabled = this.busy;
+  }
+
+  _build() {
+    const { hass, row } = this;
+    const l = locale(hass), cur = row.currency || hass.config?.currency;
+    const act = dialogActions(row, this.canEdit);
+    const loc = locationOf(row, this.locs, STRINGS[lang(hass)]);
+    const unit = h("b", { class: "evd-sm" }, unitText(row.cost, row.energy_kwh, cur, l));
+    const tile = (label, ...value) => h("div", { class: "evd-tile" }, h("span", {}, label), ...value);
+    const input = (name, value, label) =>
+      h("input", { name, type: "number", step: "any", min: "0", inputmode: "decimal", value: value ?? "", "aria-label": label });
+    const costIn = act.cost ? input("cost", row.cost, t(hass, "cost")) : null;
+    costIn?.addEventListener("input", () => (unit.textContent = unitText(costIn.value, row.energy_kwh, cur, l)));
+
+    const tiles = [
+      tile(t(hass, "car_energy"), h("b", {}, `${num(row.energy_kwh, 2, l)} kWh`)),
+      tile(`${t(hass, "cost")} (${cur})`, costIn || h("b", {}, money(row.cost, cur, l))),
+      tile(t(hass, "unit_price"), unit),
+      tile(t(hass, "soc"), h("b", {}, `${num(row.soc_start, 0, l)} → ${num(row.soc_end, 0, l)} %`)),
+    ];
+    const meter = row.meter;
+    if (meter) {
+      for (const k of ["start", "end"]) {
+        const label = t(hass, `${k}_reading`);
+        const missing = meter.missing === k || meter.missing === "both";
+        const value = act.readings
+          ? input(`${k}_reading`, meter[k]?.value_kwh, label)
+          : h("b", {}, meter[k] ? `${num(meter[k].value_kwh, 1, l)} kWh` : "–");
+        tiles.push(h("div", { class: missing ? "evd-tile evd-missing" : "evd-tile" },
+          h("span", {}, label, missing ? ` · ${t(hass, "missing")}` : ""), value));
+      }
+      tiles.push(tile(t(hass, "meter_energy"), h("b", {}, meter.kwh === null ? "–" : `${num(meter.kwh, 2, l)} kWh`)));
+    }
+    const status = statusKeys(row);
+    const buttons = h("div", { class: "evd-btns" },
+      act.accept.map((k) => h("button", { type: "button", "data-act": k, onclick: () => this.accept(k) }, t(hass, k))),
+      h("span", { class: "evd-grow" }),
+      h("button", { type: "button", onclick: () => this.close() }, t(hass, "close")),
+      this.canEdit && h("button", { type: "submit", class: "evd-primary", "data-act": "save" }, t(hass, "save")));
+    const form = h("form", { class: "evd", novalidate: "" },
+      h("h3", { id: "evd-title" }, longDateTime(row.start, l)),
+      h("div", { class: "evd-loc" }, h("i", { style: { background: loc.color } }), loc.name),
+      status.length > 0 && h("div", { class: "evd-status" },
+        status.map((k) => h("span", { class: `evd-chip ${k}` }, icon(hass, k), t(hass, k)))),
+      h("div", { class: "evd-tiles" }, tiles),
+      !this.canEdit && h("p", { class: "evd-note" }, t(hass, "read_only")),
+      h("p", { class: "evd-err", role: "alert", hidden: "" }),
+      buttons);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      this.submit({ cost: f.get("cost"), start_reading: f.get("start_reading"), end_reading: f.get("end_reading") });
+    });
+    return h("dialog", { class: "evd-dialog", "aria-labelledby": "evd-title" }, h("style", {}, DIALOG_CSS), form);
+  }
+}
+
+const DIALOG_CSS = `
+.evd-dialog{padding:0;border:none;border-radius:14px;width:min(400px,calc(100vw - 24px));max-width:none;box-sizing:border-box;
+  background:var(--card-background-color,#fff);color:var(--primary-text-color,#212121);box-shadow:0 6px 28px rgba(0,0,0,.35)}
+.evd-dialog::backdrop{background:rgba(0,0,0,.5)}
+.evd{padding:16px;font-size:14px;line-height:1.4}
+.evd h3{margin:0;font-size:16px;font-weight:600}
+.evd-loc{display:flex;align-items:center;gap:6px;color:var(--secondary-text-color,#727272);margin:2px 0 8px}
+.evd-loc i{width:10px;height:10px;border-radius:2px;flex:none}
+.evd-status{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.evd-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px 2px 4px;border-radius:12px;
+  background:var(--secondary-background-color,#f0f0f0);--mdc-icon-size:16px}
+.evd-chip.divergent,.evd-chip.implausible,.evd-chip.to_complete{background:var(--warning-color,#ffa600);color:#000}
+.evd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.evd-tile{background:var(--secondary-background-color,#f0f0f0);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.evd-tile span{font-size:11px;color:var(--secondary-text-color,#727272)}
+.evd-tile b{font-size:16px;font-weight:500;white-space:nowrap}.evd-tile b.evd-sm{font-size:14px}
+.evd-missing{outline:2px solid var(--warning-color,#ffa600)}
+.evd-tile input{width:100%;box-sizing:border-box;padding:4px 6px;font:inherit;font-size:16px;border:1px solid var(--divider-color,#ccc);
+  border-radius:6px;background:var(--card-background-color,#fff);color:inherit}
+.evd-tile input:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:-1px}
+.evd-note{font-size:12px;color:var(--secondary-text-color,#727272);margin:10px 0 0}
+.evd-err{color:var(--error-color,#d93f2f);margin:10px 0 0;font-size:13px}
+.evd-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}.evd-grow{flex:1}
+.evd-btns button[data-act^=accept]{flex:1 1 100%}
+.evd-btns button{font:inherit;border:1px solid var(--divider-color,#ccc);background:none;color:inherit;border-radius:8px;padding:7px 14px;cursor:pointer}
+.evd-btns button:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
+.evd-btns button:disabled{opacity:.5;cursor:default}
+.evd-btns .evd-primary{background:var(--primary-color,#03a9f4);color:#fff;border-color:transparent}
+`;
