@@ -12,7 +12,7 @@ from homeassistant.loader import async_get_integration
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ev_charge_monitor.const import DOMAIN
-from custom_components.ev_charge_monitor.frontend import CARD, PANEL, PANEL_PATH
+from custom_components.ev_charge_monitor.frontend import CARD, PANEL, PANEL_PATH, panel_title
 
 from .conftest import make_entry, set_car
 
@@ -54,7 +54,7 @@ async def test_register_once_and_remove_after_last_unload(hass: HomeAssistant, z
     panel = hass.data[DATA_PANELS][PANEL_PATH]
     assert panel.require_admin is False
     assert panel.config["_panel_custom"]["module_url"] == f"{base}/{PANEL}"
-    assert panel.sidebar_title
+    assert panel.sidebar_title == "Charging"  # the test instance speaks en
 
     await hass.config_entries.async_unload(first.entry_id)
     assert PANEL_PATH in hass.data[DATA_PANELS]  # the second entry still uses it
@@ -81,3 +81,19 @@ async def test_failure_keeps_the_integration(hass: HomeAssistant, zone, web) -> 
     entry = make_entry()
     await _setup(hass, entry)
     assert PANEL_PATH not in hass.data.get(DATA_PANELS, {})
+
+
+@pytest.mark.parametrize(
+    ("language", "title"),
+    [("pt", "Carregamentos"), ("pt-BR", "Carregamentos"), ("en", "Charging"), ("de", "Charging")],
+)
+def test_panel_title_follows_the_ha_language(language: str, title: str) -> None:
+    """Q3: Portuguese gives Carregamentos, any other language Charging."""
+    assert panel_title(language) == title
+
+
+async def test_panel_registered_with_the_ha_language(hass: HomeAssistant, zone, web) -> None:
+    hass.config.language = "pt"
+    set_car(hass, power=0, status="Idle", soc=50)
+    await _setup(hass, make_entry())
+    assert hass.data[DATA_PANELS][PANEL_PATH].sidebar_title == "Carregamentos"

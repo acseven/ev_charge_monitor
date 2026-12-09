@@ -136,7 +136,8 @@ export function locationMap(hass, entry) {
     if (!d.config_entries?.includes(entry)) continue;
     const sensor = deviceEntities(hass, d.id).location_month_energy;
     const id = sensor && hass.states?.[sensor]?.attributes?.location_id;
-    if (id) map[id] = { name: deviceName(d), color: PALETTE[i++ % PALETTE.length] };
+    // The icon is the one of the location sensor in the entity registry (N6 joins it to the row).
+    if (id) map[id] = { name: deviceName(d), color: PALETTE[i++ % PALETTE.length], icon: hass.entities[sensor].icon || "mdi:map-marker" };
   }
   return map;
 }
@@ -145,7 +146,8 @@ export function locationMap(hass, entry) {
 export function locationOf(row, locs, labels) {
   const known = locs[row.location_id];
   const special = row.location_id === OTHER || row.location_id === UNKNOWN;
-  return { name: known?.name ?? (special ? labels[row.location_id] : row.location), color: known?.color ?? GREY };
+  const icon = known?.icon ?? (row.location_id === OTHER ? "mdi:ev-station" : row.location_id === UNKNOWN ? "mdi:help-circle-outline" : "mdi:map-marker");
+  return { name: known?.name ?? (special ? labels[row.location_id] : row.location), color: known?.color ?? GREY, icon };
 }
 
 // ------------------------------------------------------------------ data
@@ -364,6 +366,120 @@ export function statusKeys(row) {
   return keys;
 }
 
+// ------------------------------------------------------------------ side panel (S7)
+
+export const SOURCES = ["live", "imported", "manual"];
+export const STATUSES = ["implausible", "confirmed", "cost_corrected", "to_complete", "verified", "divergent", "accepted"];
+const pad = (n) => String(n).padStart(2, "0");
+export const PERIODS = ["all", "month", "30d", "year"];
+// The panel opens on this month, so a cold open does not load the whole history.
+export const NO_FILTER = { period: "month", vehicle: "", location: "", source: "", status: "" };
+
+/** First day of a period, local, as the YYYY-MM-DD of the `start` field of get_sessions; {} for "all". */
+export function periodRange(period, now = new Date()) {
+  const d = { month: new Date(now.getFullYear(), now.getMonth(), 1), year: new Date(now.getFullYear(), 0, 1),
+    "30d": new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30) }[period];
+  return d ? { start: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` } : {};
+}
+
+/** Config entries of the vehicles the panel shows: one get_sessions call for each. */
+export function panelEntries(hass) {
+  return [...new Set(vehicleDevices(hass).flatMap((d) => d.config_entries ?? []))];
+}
+
+/** Rows of all entries, newest first, each with the entry it came from (the dialog needs it). */
+export function mergeRows(responses) {
+  return responses
+    .flatMap(({ entry, response }) => (response?.sessions ?? []).map((r) => ({ ...r, entry })))
+    .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+}
+
+/** Rows that pass the filters: period, vehicle name, location id, source and status (a key of STATUSES). */
+export function filterRows(rows, f = NO_FILTER, now = new Date()) {
+  const from = { all: null, month: new Date(now.getFullYear(), now.getMonth(), 1), year: new Date(now.getFullYear(), 0, 1),
+    "30d": new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30) }[f.period ?? "all"];
+  return rows.filter((r) => (!from || Date.parse(r.start) >= from)
+    && (!f.vehicle || r.vehicle === f.vehicle)
+    && (!f.location || r.location_id === f.location)
+    && (!f.source || r.source === f.source)
+    && (!f.status || statusKeys(r).includes(f.status)));
+}
+
+/** Totals of the shown rows. An implausible session does not count until accepted (as in the sensors). */
+export function panelTotals(rows) {
+  const counted = rows.filter((r) => !r.flags?.includes("implausible"));
+  const kwh = counted.reduce((a, r) => a + (Number(r.energy_kwh) || 0), 0);
+  const priced = counted.filter((r) => isNum(r.cost));
+  const cost = priced.reduce((a, r) => a + Number(r.cost), 0);
+  return { sessions: counted.length, kwh, cost, unit: unitPrice(cost, priced.reduce((a, r) => a + Number(r.energy_kwh), 0)) };
+}
+
+/** "2026-12-09 21:04", local time: the same text for every language. */
+export function exportDate(iso) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Header and rows of the export (Q7). Numbers use the decimal sign of the language; a missing value is empty. */
+export function exportTable(hass, rows) {
+  const l = locale(hass), cur = hass.config?.currency || "EUR";
+  const digits = (v, n) => (isNum(v) ? num(v, n, l) : "");
+  const head = [t(hass, "date"), t(hass, "vehicle"), t(hass, "location"), `${t(hass, "energy")} (kWh)`,
+    `${t(hass, "cost")} (${cur})`, `${t(hass, "unit_price")} (${cur}/kWh)`, t(hass, "status")];
+  const labels = STRINGS[lang(hass)];
+  const body = rows.map((r) => [exportDate(r.start), r.vehicle ?? "", locationOf(r, {}, labels).name ?? "", digits(r.energy_kwh, 3),
+    digits(r.cost, 2), digits(unitPrice(r.cost, r.energy_kwh), 3), statusKeys(r).map((k) => t(hass, k)).join(", ")]);
+  return { head, body };
+}
+
+const clean = (v) => String(v).replace(/[\t\r\n]+/g, " ");
+export const toTsv = ({ head, body }) => [head, ...body].map((r) => r.map(clean).join("\t")).join("\n") + "\n";
+export const toMarkdown = ({ head, body }) => {
+  const line = (r) => `| ${r.map((c) => clean(c).replace(/\\/g, "\\\\").replace(/\|/g, "\\|")).join(" | ")} |`;
+  return [line(head), `| ${head.map(() => "---").join(" | ")} |`, ...body.map(line)].join("\n") + "\n";
+};
+/** CSV: ";" when the decimal sign is a comma (a spreadsheet of that language opens it), else ",". */
+export function toCsv({ head, body }, language) {
+  const sep = num(1.5, 1, language).includes(",") ? ";" : ",";
+  // A cell that starts with = + - @ would be a formula in a spreadsheet: a ' in front makes it text.
+  const safe = (c) => (/^[=+\-@]/.test(String(c)) ? `'${c}` : String(c));
+  const cell = (c) => {
+    const v = safe(c);
+    return v.includes(sep) || /["\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
+  return [head, ...body].map((r) => r.map(cell).join(sep)).join("\r\n") + "\r\n";
+}
+
+/** Who sees what in a panel row. The dialog opens for everybody (read-only for a non-administrator). */
+export const panelRowActions = (row, edit) => ({ open: true, edit, remove: edit && canDelete(row, edit) });
+
+/**
+ * HA loads ha-form on demand. Properties set on the element before it is defined are lost, so wait for it.
+ * The card editor of an entities card imports ha-form; it is a real-HA check (no loader: wait 5 s at most).
+ */
+export async function ensureHaForm() {
+  if (customElements.get("ha-form")) return;
+  try {
+    const helpers = await window.loadCardHelpers?.();
+    const card = await helpers?.createCardElement({ type: "entities", entities: [] });
+    await card?.constructor?.getConfigElement?.();
+  } catch {
+    // fall through: the wait below decides
+  }
+  await Promise.race([customElements.whenDefined("ha-form"), new Promise((r) => setTimeout(r, 5000))]);
+}
+
+/** Schema of the card editor, for ha-form with selectors (EV-Q62). */
+export function editorSchema(hass, config, withContract) {
+  const vehicles = vehicleDevices(hass).map((d) => ({ value: d.id, label: deviceName(d) }));
+  const tabs = ["month", "sessions", "chart", ...(withContract ? ["contract"] : [])].map((k) => ({ value: k, label: t(hass, k) }));
+  const known = vehicles.some((v) => v.value === config?.vehicle);
+  return [
+    { name: "vehicle", required: true, selector: { select: { mode: "dropdown", options: known ? vehicles : [{ value: "", label: "–" }, ...vehicles] } } },
+    { name: "tab", selector: { select: { mode: "dropdown", options: tabs } } },
+  ];
+}
+
 // ------------------------------------------------------------------ session dialog (S5; S7 reuses it)
 
 /** The UI follows the server gate (plan 3.2); the server is the real check. */
@@ -377,6 +493,9 @@ export function dialogActions(row, edit) {
   if (row.meter?.status === "divergent") accept.push("accept_divergent");
   return { cost: true, readings: Boolean(row.meter), accept };
 }
+
+/** Only an imported or manual session can be deleted (the server refuses a live one). */
+export const canDelete = (row, edit) => edit && Boolean(row.flags?.includes("imported"));
 
 /** null for an empty field; a number >= 0; else throws "invalid_number". A comma is a decimal sign. */
 function field(v) {
@@ -452,8 +571,9 @@ export function icon(hass, key) {
  * fetches again. A refused call keeps the dialog open with the error.
  */
 export class SessionDialog {
-  constructor({ hass, entry, row, locs = {}, onDone }) {
-    Object.assign(this, { hass, entry, row, locs, onDone, error: null, busy: false, el: null });
+  /** `allowDelete`: the panel offers delete (two steps); the card does not. */
+  constructor({ hass, entry, row, locs = {}, onDone, allowDelete = false }) {
+    Object.assign(this, { hass, entry, row, locs, onDone, allowDelete, error: null, busy: false, el: null, step: "edit", preview: null });
   }
 
   get canEdit() {
@@ -478,21 +598,60 @@ export class SessionDialog {
 
   /** Calls in order; stops at the first refusal. Never calls for a user who is not an administrator. */
   async run(calls) {
+    return this._guard(async () => {
+      for (const [service, data] of calls) await this.hass.callService(DOMAIN, service, data, undefined, false);
+      this.close();
+      return true;
+    }, true);
+  }
+
+  /** `work` runs once at a time, for an administrator only; a refusal shows its text and keeps the dialog open. */
+  async _guard(work, refresh) {
     if (!this.canEdit || this.busy) return false;
     this.busy = true;
     this.error = null;
     this._update();
     try {
-      for (const [service, data] of calls) await this.hass.callService(DOMAIN, service, data, undefined, false);
-      this.close();
-      return true;
+      return await work();
     } catch (err) {
       return this._fail(errorText(this.hass, err));
     } finally {
       this.busy = false;
       this._update();
-      this.onDone?.();
+      if (refresh) this.onDone?.();
     }
+  }
+
+  get _deleteBase() {
+    return { config_entry_id: this.entry, session_id: this.row.session_id };
+  }
+
+  /** Delete, step 1: a dry run. Nothing is removed; the dialog shows what the action would remove. */
+  async requestDelete() {
+    if (!this.allowDelete || !canDelete(this.row, this.canEdit) || this.step !== "edit") return false;
+    return this._guard(async () => {
+      const res = await this.hass.callService(DOMAIN, "delete_session", { ...this._deleteBase, dry_run: true }, undefined, false, true);
+      if (!res?.response) throw new Error(t(this.hass, "error_delete_preview"));
+      this.preview = res.response;
+      this.step = "confirm";
+      this._showConfirm();
+      return true;
+    }, false);
+  }
+
+  /** Delete, step 2: only after step 1. The caller fetches again. */
+  async confirmDelete() {
+    if (this.step !== "confirm") return false;
+    return this._guard(async () => {
+      await this.hass.callService(DOMAIN, "delete_session", { ...this._deleteBase, dry_run: false }, undefined, false);
+      this.close();
+      return true;
+    }, true);
+  }
+
+  /** Cancel in the confirm step: no call. */
+  cancelDelete() {
+    this.close();
   }
 
   _fail(text) {
@@ -514,6 +673,34 @@ export class SessionDialog {
   close() {
     this.el?.close?.();
     this.el?.remove();
+  }
+
+  _showConfirm() {
+    this.el?.querySelector("form")?.replaceWith(this._confirmView());
+  }
+
+  _confirmView() {
+    const { hass } = this, l = locale(hass);
+    const { session = this.row, readings = [] } = this.preview ?? {};
+    const cur = session.currency || hass.config?.currency;
+    const loc = locationOf(session, this.locs, STRINGS[lang(hass)]);
+    const tile = (label, value) => h("div", { class: "evd-tile" }, h("span", {}, label), h("b", {}, value));
+    return h("div", { class: "evd evd-confirm" },
+      h("h3", { id: "evd-title" }, t(hass, "delete")),
+      h("p", { class: "evd-note" }, t(hass, "delete_removes")),
+      h("div", { class: "evd-loc" }, h("i", { style: { background: loc.color } }), loc.name),
+      h("div", { class: "evd-tiles" },
+        tile(t(hass, "date"), longDateTime(session.start, l)),
+        tile(t(hass, "energy"), `${num(session.energy_kwh, 2, l)} kWh`),
+        tile(t(hass, "cost"), money(session.cost, cur, l)),
+        tile(t(hass, "unit_price"), unitText(session.cost, session.energy_kwh, cur, l))),
+      readings.length > 0 && h("div", { class: "evd-readings" }, h("span", {}, t(hass, "delete_readings")),
+        readings.map((r) => h("div", {}, `${shortDateTime(r.ts, l)} · ${num(r.value_kwh, 1, l)} kWh`))),
+      h("p", { class: "evd-err", role: "alert", hidden: "" }),
+      h("div", { class: "evd-btns" },
+        h("span", { class: "evd-grow" }),
+        h("button", { type: "button", "data-act": "cancel_delete", onclick: () => this.cancelDelete() }, t(hass, "cancel")),
+        h("button", { type: "button", class: "evd-danger", "data-act": "confirm_delete", onclick: () => this.confirmDelete() }, t(hass, "confirm_delete"))));
   }
 
   _update() {
@@ -558,6 +745,8 @@ export class SessionDialog {
     const status = statusKeys(row);
     const buttons = h("div", { class: "evd-btns" },
       act.accept.map((k) => h("button", { type: "button", "data-act": k, onclick: () => this.accept(k) }, t(hass, k))),
+      this.allowDelete && canDelete(row, this.canEdit)
+        && h("button", { type: "button", class: "evd-danger-o", "data-act": "delete", onclick: () => this.requestDelete() }, t(hass, "delete")),
       h("span", { class: "evd-grow" }),
       h("button", { type: "button", onclick: () => this.close() }, t(hass, "close")),
       this.canEdit && h("button", { type: "submit", class: "evd-primary", "data-act": "save" }, t(hass, "save")));
@@ -606,5 +795,8 @@ const DIALOG_CSS = `
 .evd-btns button{font:inherit;border:1px solid var(--divider-color,#ccc);background:none;color:inherit;border-radius:8px;padding:7px 14px;cursor:pointer}
 .evd-btns button:focus-visible{outline:2px solid var(--primary-color,#03a9f4)}
 .evd-btns button:disabled{opacity:.5;cursor:default}
+.evd-btns .evd-danger-o{color:var(--error-color,#d93f2f);border-color:var(--error-color,#d93f2f)}
+.evd-btns .evd-danger{background:var(--error-color,#d93f2f);color:#fff;border-color:transparent}
+.evd-readings{margin-top:10px;font-size:12px;color:var(--secondary-text-color,#727272);display:grid;gap:2px}
 .evd-btns .evd-primary{background:var(--primary-color,#03a9f4);color:#fff;border-color:transparent}
 `;

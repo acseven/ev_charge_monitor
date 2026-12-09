@@ -15,6 +15,7 @@ import {
   unitText,
 } from "../../custom_components/ev_charge_monitor/frontend/shared.js";
 import { STRINGS } from "../../custom_components/ev_charge_monitor/frontend/strings.js";
+import { FakeEl, withDocument } from "./fake_el.mjs";
 import { ADMIN_REFUSED, ENTRY, fakeHass, sessionRows } from "../../tools/preview/fake_hass.js";
 
 const NOW = new Date(2026, 11, 9, 21, 4);
@@ -142,34 +143,7 @@ test("dialog: a user who is not an administrator cannot call, even with a forced
   assert.deepEqual([hass.calls, done()], [[], 0]);
 });
 
-// ponytail: a tiny stand-in for document, enough for the dialog's element builder (no jsdom dependency).
-class FakeEl {
-  constructor(tag) {
-    Object.assign(this, { tag, attrs: {}, children: [], style: {}, listeners: {} });
-  }
-  setAttribute(k, v) {
-    this.attrs[k] = String(v);
-  }
-  addEventListener(type, fn) {
-    this.listeners[type] = fn;
-  }
-  append(...c) {
-    this.children.push(...c);
-  }
-  /** Every element below, depth first. */
-  all() {
-    return this.children.filter((c) => c instanceof FakeEl).flatMap((c) => [c, ...c.all()]);
-  }
-}
-
-function built(hass, row) {
-  globalThis.document = { createElement: (tag) => new FakeEl(tag) };
-  try {
-    return new SessionDialog({ hass, entry: ENTRY, row })._build();
-  } finally {
-    delete globalThis.document;
-  }
-}
+const built = (hass, row) => withDocument(() => new SessionDialog({ hass, entry: ENTRY, row })._build());
 
 test("dialog element: inputs and Save for an administrator; read-only note and no edit control otherwise", () => {
   const admin = built(fakeHass({ now: NOW }), DIVERGENT).all();
