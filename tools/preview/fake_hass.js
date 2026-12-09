@@ -12,6 +12,11 @@ const VEHICLE_KEYS = [
   "charging", "session", "session_energy", "session_cost", "session_duration", "session_soc_gained",
   "month_energy", "month_cost", "charge_eta", "last_session_end",
 ];
+// Only the car has a contract: the van shows the card without the Contract tab.
+export const CONTRACT_KEYS = [
+  "contract_km_used", "contract_km_left", "contract_km_forecast_90d", "contract_km_forecast_avg",
+  "contract_excess_km", "contract_excess_cost", "contract_max_km_day",
+];
 const DOMAINS = { charging: "binary_sensor", session: "event" };
 
 /** Generic entity id of a fixture: `<domain>.<slug>_<key>`. */
@@ -51,7 +56,8 @@ const VEHICLES = {
 };
 const RUNNING = { kwh: 7.42, cost: 1.19 }; // the car's running session
 
-export function fakeHass({ mode = "running", language = "pt", now = new Date(), fail = false, admin = true } = {}) {
+// history: the 11 months before the current one hold fixture data too (the chart; a month with zeros among them).
+export function fakeHass({ mode = "running", language = "pt", now = new Date(), fail = false, admin = true, history = false } = {}) {
   const hass = {
     locale: { language },
     language,
@@ -62,7 +68,7 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
     states: {},
     calls: [],
   };
-  device(hass, "dev_car", "Car", VEHICLE_KEYS, "car");
+  device(hass, "dev_car", "Car", [...VEHICLE_KEYS, ...CONTRACT_KEYS], "car");
   device(hass, "dev_van", "Van", VEHICLE_KEYS, "van");
   device(hass, "dev_home", "Home", ["location_month_energy", "location_month_cost"], "home");
   device(hass, "dev_office", "Office", ["location_month_energy", "location_month_cost"], "office");
@@ -96,6 +102,13 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
     set(ent(slug, "month_energy"), empty ? 0 : round(month.energy_kwh + live.kwh), { last_reset: iso(monthStart) });
     set(ent(slug, "month_cost"), empty ? 0 : round(month.cost + live.cost), { last_reset: iso(monthStart) });
   }
+  // Car contract: a period of one year, two thirds over; 14820 of 20000 km used.
+  const periodStart = new Date(now.getFullYear(), now.getMonth() - 8, 1), periodEnd = new Date(now.getFullYear(), now.getMonth() + 4, 1);
+  set(ent("car", "contract_km_used"), 14820, {
+    period_start: iso(periodStart), period_end: iso(periodEnd), limit: 20000, year_start_estimated: false,
+  });
+  for (const [key, value] of [["km_left", 5180], ["km_forecast_90d", 21350], ["km_forecast_avg", 20100],
+    ["excess_km", 1350], ["excess_cost", 108], ["max_km_day", 63]]) set(ent("car", `contract_${key}`), value);
   // Location sensors hold all vehicles of the entry.
   for (const [slug, id] of [["home", LOC_HOME], ["office", LOC_OFFICE]]) {
     const all = sum(Object.values(VEHICLES).flatMap((v) => v.rows.filter((r) => r.location_id === id)));
@@ -112,14 +125,14 @@ export function fakeHass({ mode = "running", language = "pt", now = new Date(), 
       if (!hass.user.is_admin) throw ADMIN_REFUSED;
       return { context: {} };
     }
-    return { context: {}, response: monthlyTotals(now, empty, data?.vehicle) };
+    return { context: {}, response: monthlyTotals(now, empty, data?.vehicle, history) };
   };
   return hass;
 }
 
 /** get_monthly_totals response (N2) for 12 months, the last one the current month.
  * With a vehicle device id: that vehicle only (Q10); without: all vehicles of the entry. */
-export function monthlyTotals(now, empty = false, vehicle = undefined) {
+export function monthlyTotals(now, empty = false, vehicle = undefined, history = false) {
   const months = [];
   for (let i = 11; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -137,10 +150,21 @@ export function monthlyTotals(now, empty = false, vehicle = undefined) {
     }
     const locations = Object.values(byLoc);
     months[11] = { ...months[11], ...sum(locations), locations };
+    if (history) {
+      // Earlier months: the current rows scaled by a fixed factor (0: a month with zeros).
+      HISTORY.forEach((f, i) => {
+        if (!f) return;
+        const rows = locations.map((r) => ({
+          ...r, sessions: Math.max(1, Math.round(r.sessions * f)), energy_kwh: round(r.energy_kwh * f), cost: round(r.cost * f),
+        })).filter((r, k) => (i + k) % 4 !== 3 || r.location_id !== "other"); // "other" does not charge every month
+        months[i] = { ...months[i], ...sum(rows), locations: rows };
+      });
+    }
   }
   return { currency: "EUR", months };
 }
 
+const HISTORY = [0.5, 0.8, 1.1, 0, 0.7, 1.4, 0.9, 0.6, 1.2, 0.8, 1.0]; // months -11 … -1
 const round = (x) => Math.round(x * 1000) / 1000;
 const sum = (rows) => ({
   sessions: rows.reduce((a, r) => a + r.sessions, 0),

@@ -1,7 +1,10 @@
 // Builds one self-contained HTML preview of the card with the fake hass (no HA, no server).
 //   node tools/preview/build_preview.mjs <out-dir>    # writes <out-dir>/preview.html
 // Open: preview.html?mode=running|last|empty&theme=light|dark&lang=pt|en
-//   &tab=sessions            show the Sessions tab
+//   &tab=sessions|chart|contract   show that tab (the car has a contract; the van has none: three tabs)
+//   &editor=1                the visual editor in a box, with the car vehicle
+//   &picker=1                a fake card picker: the suggestion for a car entity
+// body[data-rects] holds the rectangles of the cards (screenshot crops).
 //   &open=<session id>       open the session dialog of the first card (fixture ids: s_car_1 … s_car_7)
 //   &cost=<value>            type this cost in the open dialog (live €/kWh)
 //   &admin=0                 a user who is not an administrator (read-only dialog)
@@ -89,8 +92,34 @@ customElements.define("ha-card", class extends HTMLElement {
 });
 await import("${urls["ev-charge-monitor-card.js"]}");
 // Two vehicles of one entry (Q10: one card per vehicle). Only the car runs a session.
-const hass = fakeHass({ mode, language, admin: q.get("admin") !== "0" });
-for (const vehicle of ["dev_car", "dev_van"]) {
+const hass = fakeHass({ mode, language, admin: q.get("admin") !== "0", history: true });
+const card0 = customElements.get("ev-charge-monitor-card");
+if (q.get("editor") || q.get("picker")) {
+  // Editor and picker are shown alone, in a box that stands in for the HA dialog.
+  const box = document.createElement("div");
+  box.id = "box";
+  box.style.cssText = "max-width:380px;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;padding:12px 16px";
+  const title = (text) => Object.assign(document.createElement("div"), { textContent: text, style: "font-weight:500;margin-bottom:10px" });
+  document.getElementById("grid").style.display = "block";
+  document.getElementById("grid").append(box);
+  if (q.get("editor")) {
+    const editor = card0.getConfigElement();
+    editor.setConfig({ type: "custom:ev-charge-monitor-card", vehicle: "dev_car" });
+    editor.hass = hass;
+    box.append(title("EV Charge Monitor"), editor);
+  } else {
+    // What the picker does: ask the customCards entry for a suggestion for one entity id, then show that card.
+    const entityId = Object.keys(hass.entities).find((id) => hass.entities[id].device_id === "dev_car" && id.endsWith("_month_energy"));
+    const info = (window.customCards || []).find((c) => c.type === "ev-charge-monitor-card");
+    const hit = info.getEntitySuggestion(hass, entityId);
+    box.append(title("Suggested cards for " + entityId));
+    const card = document.createElement("ev-charge-monitor-card");
+    card.setConfig(hit.config);
+    box.append(card, Object.assign(document.createElement("p"), { textContent: info.name + ": " + info.description, className: "note" }));
+    card.hass = hass;
+  }
+  await new Promise((r) => setTimeout(r, 50));
+} else for (const vehicle of ["dev_car", "dev_van"]) {
   const card = document.createElement("ev-charge-monitor-card");
   card.setConfig({ type: "custom:ev-charge-monitor-card", vehicle });
   document.getElementById("grid").append(card);
@@ -98,7 +127,8 @@ for (const vehicle of ["dev_car", "dev_van"]) {
 }
 await new Promise((r) => setTimeout(r, 50)); // the fake calls resolve
 const cards = [...document.querySelectorAll("ev-charge-monitor-card")];
-if (q.get("tab") === "sessions") for (const c of cards) c.shadowRoot.querySelectorAll("[role=tab]")[1].click();
+const tabIndex = { sessions: 1, chart: 2, contract: 3 }[q.get("tab")];
+if (tabIndex) for (const c of cards) c.shadowRoot.querySelectorAll("[role=tab]")[tabIndex]?.click();
 const open = q.get("open");
 if (open) {
   cards[0].shadowRoot.querySelector('[data-sid="' + CSS.escape(open) + '"]').click();
@@ -109,6 +139,11 @@ if (open) {
   }
   document.activeElement?.blur?.();
 }
+// For the screenshot script: the rectangles (CSS px) of the cards and of the box, in document order.
+document.body.dataset.rects = JSON.stringify([...document.querySelectorAll("ev-charge-monitor-card,#box")].map((e) => {
+  const r = e.getBoundingClientRect();
+  return [r.x, r.y + scrollY, r.width, r.height].map(Math.round);
+}));
 </script></body></html>
 `;
 mkdirSync(out, { recursive: true });

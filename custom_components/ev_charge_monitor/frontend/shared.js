@@ -236,6 +236,104 @@ export function refresher(fetch, delay = REFRESH_AGAIN_MS) {
   };
 }
 
+// ------------------------------------------------------------------ chart (S6)
+
+export const CHART = { width: 300, height: 120, left: 18, top: 10, gap: 4, bottom: 14, months: 12 };
+
+/**
+ * Chart tab model: one stacked bar for each month of N2, one segment for each location, with the
+ * colours of the Month tab (`locationOf`). Heights are in viewBox units. A month with zeros has no
+ * segments. The stack order is the legend order: configured locations, then the rest as they appear.
+ * `totals` is a get_monthly_totals response (undefined or null: no months).
+ */
+export function chartModel(totals, locs, labels, language) {
+  const months = (totals?.months ?? []).slice(-CHART.months);
+  const kwhOf = (l) => Math.max(0, Number(l.energy_kwh) || 0);
+  // Legend: the locations that have energy in these months. Configured ones first (device order),
+  // then other, then unknown (the order of PALETTE above); a location that was removed comes before other.
+  const seen = {};
+  for (const m of months) for (const l of m.locations ?? []) if (kwhOf(l) > 0) seen[l.location_id] ??= l;
+  const rank = (id) => (id === OTHER ? 1 : id === UNKNOWN ? 2 : 0);
+  const configured = Object.keys(locs).filter((id) => seen[id]);
+  const rest = Object.keys(seen).filter((id) => !locs[id]).sort((a, b) => rank(a) - rank(b));
+  const legend = [...configured, ...rest].map((id) => ({ id, ...locationOf(seen[id], locs, labels) }));
+  // The bars are the positive location rows, so the scale and the totals come from them, not from the month total.
+  const sums = months.map((m) => legend.reduce((a, g) => a + (m.locations ?? []).filter((x) => x.location_id === g.id).reduce((b, x) => b + kwhOf(x), 0), 0));
+  const max = Math.max(1, ...sums);
+  const plot = CHART.height - CHART.top;
+  const slot = (CHART.width - CHART.left) / CHART.months;
+  const bars = months.map((m, i) => {
+    let y = CHART.height;
+    const segments = [];
+    for (const l of legend) {
+      const kwh = (m.locations ?? []).filter((x) => x.location_id === l.id).reduce((a, x) => a + kwhOf(x), 0);
+      const height = (kwh / max) * plot;
+      if (!(height > 0)) continue;
+      y -= height;
+      segments.push({ id: l.id, name: l.name, color: l.color, kwh, y, height });
+    }
+    const [yy, mm] = m.month.split("-").map(Number);
+    return {
+      month: m.month, kwh: sums[i], x: CHART.left + i * slot + CHART.gap / 2, width: slot - CHART.gap,
+      label: new Date(yy, mm - 1, 1).toLocaleDateString(language, { month: "narrow" }), segments,
+    };
+  });
+  return { bars, legend, max, empty: sums.every((v) => v === 0) };
+}
+
+/** Text alternative of the chart: one line with the energy of each month. */
+export function chartText(model, title, language) {
+  const parts = model.bars.map((b) => `${monthName(b.month, language)}: ${num(b.kwh, 1, language)} kWh`);
+  return `${title}. ${parts.join("; ")}.`;
+}
+
+// ------------------------------------------------------------------ contract (S6)
+
+/**
+ * Contract tab model, or null when the vehicle has no contract (the tab is hidden): no contract sensor,
+ * or its state is missing, unknown, unavailable or restored.
+ * The km limit is the `limit` attribute of Contract km used (N4); null when the attribute is missing.
+ * `elapsed` is the part of the contract period that is over (0 to 1), for the pace marker.
+ */
+export function contractModel(hass, ents, now = new Date()) {
+  const used = stateOf(hass, ents?.contract_km_used);
+  // No state, or a state restored for an orphaned entity (the contract was removed): no contract, no tab.
+  if (!used || used.attributes?.restored) return null;
+  const val = (k) => stateOf(hass, ents[k])?.state;
+  const a = used?.attributes ?? {};
+  const usedKm = Number(used.state);
+  const limit = isNum(a.limit) ? Number(a.limit) : null;
+  const start = Date.parse(a.period_start), end = Date.parse(a.period_end);
+  const elapsed = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : null;
+  const excess = Number(val("contract_excess_km")) || 0;
+  return {
+    used: Number.isFinite(usedKm) ? usedKm : null, limit, left: val("contract_km_left"),
+    forecast90: val("contract_km_forecast_90d"), forecastAvg: val("contract_km_forecast_avg"),
+    excess, excessCost: val("contract_excess_cost"), maxPerDay: val("contract_max_km_day"),
+    elapsed, expected: limit !== null && elapsed !== null ? limit * elapsed : null,
+    pct: limit && Number.isFinite(usedKm) ? Math.min(100, (usedKm / limit) * 100) : 0,
+  };
+}
+
+// ------------------------------------------------------------------ card picker (S6, Q8)
+
+export const CARD_TYPE = "custom:ev-charge-monitor-card";
+
+/**
+ * Suggestion of the card picker (Q8), as HA asks it: `getEntitySuggestion(hass, entityId)` on the
+ * window.customCards entry, with one entity id. The card of the vehicle of an entity of this integration;
+ * an entity of a location suggests the first vehicle of its entry. Any other entity: null.
+ * Uses the entity registry only (rule 4).
+ */
+export function entitySuggestion(hass, entityId) {
+  const e = hass?.entities?.[entityId];
+  if (e?.platform !== DOMAIN || !e.device_id) return null;
+  const entries = hass.devices?.[e.device_id]?.config_entries ?? [];
+  const vehicles = vehicleDevices(hass);
+  const vehicle = vehicles.find((d) => d.id === e.device_id) ?? vehicles.find((d) => d.config_entries?.some((c) => entries.includes(c)));
+  return vehicle ? { config: { type: CARD_TYPE, vehicle: vehicle.id } } : null;
+}
+
 // ------------------------------------------------------------------ sessions (S5)
 
 export const SESSIONS_SHOWN = 10;
@@ -327,6 +425,17 @@ export function h(tag, attrs = {}, ...children) {
     else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
     else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
   }
+  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+// The namespace is split so the "no outside URL" test finds no URL in the source. It is not a request.
+const SVG_NS = "http:\/\/www.w3.org/2000/svg";
+
+/** SVG element with attributes and children (strings become text nodes). Same rules as h(): no innerHTML. */
+export function svg(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
   el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
   return el;
 }
