@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .access import require_admin
 from .const import DOMAIN
 from .engine.meter import MeterError, ReadingKind
 from .entity import EvLocationEntity
@@ -48,7 +49,8 @@ class RegisterButton(EvLocationEntity, ButtonEntity):
     entity_description: RegisterDescription
 
     async def async_press(self) -> None:
-        """Register."""
+        """Register (administrator only, as add_meter_reading)."""
+        await require_admin(self.hass, self._context)
         meter = self.meter
         assert meter is not None
         if meter.pending_value is None:

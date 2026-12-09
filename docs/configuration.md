@@ -224,7 +224,9 @@ Only an administrator can change sessions and readings. The edit actions (`impor
 `edit_meter_reading`, `delete_meter_reading`, `set_session_meter`, `match_meter_readings`) refuse a
 user that is not an administrator with an `Unauthorized` error, and change nothing. An automation
 or a script that runs on its own (no user) can still use them. The read actions (`get_sessions`,
-`export_meter_readings`) stay open to all users.
+`export_meter_readings`) stay open to all users. The same rule applies to the dashboard
+entities that write: the **Register start reading** and **Register end reading** buttons, and the
+vehicle's **Last session cost** number.
 
 The phone notification actions (**Use**, **Enter value**, **Fix reading**, **Accept**) work
 only when the phone is registered in the Companion app by an administrator. A tap from the phone

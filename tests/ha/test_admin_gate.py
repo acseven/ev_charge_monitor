@@ -7,9 +7,11 @@ import logging
 from datetime import timedelta
 
 import pytest
+from homeassistant.auth.const import GROUP_ID_READ_ONLY, GROUP_ID_USER
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockUser, async_mock_service
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
@@ -19,10 +21,12 @@ from custom_components.ev_charge_monitor.engine.models import SessionFlag
 
 from .conftest import VEHICLE_ID, charge
 from .test_import import DAY1, NOW, PERIOD, _history
-from .test_meter import ADMIN_ID, PHONE, _device, _setup, _tap
+from .test_meter import ADMIN_ID, PHONE, _device, _setup, _state, _tap
 
 READ_ONLY = "read_only"
 NO_USER = "no_user"
+USER = "user"  # a plain non-admin user: HA lets it control entities
+UNKNOWN = "ghost"  # a user id HA does not know (deleted user)
 
 
 def _vehicle(hass: HomeAssistant, entry) -> str:
@@ -120,11 +124,12 @@ GATED = (
 
 
 async def _user(hass: HomeAssistant, who: str) -> str | None:
-    """User id for ``who``: the admin of ``_setup``, a new read-only user, or none."""
-    if who == READ_ONLY:
-        group = await hass.auth.async_get_group("system-read-only")
-        return MockUser(id=READ_ONLY, groups=[group]).add_to_hass(hass).id
-    return None if who == NO_USER else ADMIN_ID
+    """User id for ``who``: the admin of ``_setup``, a new non-admin user, unknown, or none."""
+    if who in (READ_ONLY, USER):
+        group_id = GROUP_ID_READ_ONLY if who == READ_ONLY else GROUP_ID_USER
+        group = await hass.auth.async_get_group(group_id)
+        return MockUser(id=who, groups=[group]).add_to_hass(hass).id
+    return {NO_USER: None, UNKNOWN: UNKNOWN}.get(who, ADMIN_ID)
 
 
 def _dump(entry) -> str:
@@ -228,7 +233,7 @@ async def test_phone_action_admin(hass: HomeAssistant, zone, freezer) -> None:
     assert tag not in store.notifications
 
 
-@pytest.mark.parametrize("who", [NO_USER, READ_ONLY])
+@pytest.mark.parametrize("who", [NO_USER, READ_ONLY, UNKNOWN])
 @pytest.mark.parametrize("verb", ["USE", "ACCEPT"])
 async def test_phone_action_refused(
     hass: HomeAssistant, zone, freezer, caplog, who: str, verb: str
@@ -264,3 +269,37 @@ async def test_phone_action_refused(
     assert [r.getMessage() for r in warnings] == [
         "Meter action refused: the phone owner is not an administrator"
     ]
+
+
+@pytest.mark.parametrize("who", ["admin", NO_USER, USER])
+async def test_dashboard_entities(hass: HomeAssistant, zone, freezer, who: str) -> None:
+    """Register button and last session cost box: same rule as the actions they mirror."""
+    entry, _ = await _world(hass, zone, freezer)
+    context = Context(user_id=await _user(hass, who))
+    box = _state(hass, "number", "meter_reading").entity_id
+    button = _state(hass, "button", "meter_register_start").entity_id
+    registry = er.async_get(hass)
+    cost = registry.async_get_entity_id("number", DOMAIN, f"{VEHICLE_ID}_last_session_cost")
+    assert cost
+    assert hass.states.get(cost).state != "unavailable"
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": box, "value": 1000}, blocking=True
+    )  # the typed value is not stored: open to all
+    before = _dump(entry)
+    for domain, service, data in (
+        ("button", "press", {"entity_id": button}),
+        ("number", "set_value", {"entity_id": cost, "value": 3.21}),
+    ):
+        call = hass.services.async_call(domain, service, data, blocking=True, context=context)
+        if who == USER:
+            with pytest.raises(Unauthorized):
+                await call
+        else:
+            await call
+    await hass.async_block_till_done()
+    store = entry.runtime_data.store
+    if who == USER:
+        assert _dump(entry) == before
+    else:
+        assert [r.source for r in store.meter_readings] == ["dashboard"]
+        assert float(store.sessions[-1].session.cost.total) == pytest.approx(3.21)

@@ -13,13 +13,14 @@ async def _is_admin(hass: HomeAssistant, user_id: str) -> bool:
     return user is not None and user.is_admin
 
 
-async def require_admin(hass: HomeAssistant, context: Context) -> None:
+async def require_admin(hass: HomeAssistant, context: Context | None) -> None:
     """Allow a call without a user id (automation, script, system) or from an administrator.
 
-    Any other user id (not an administrator, or unknown) raises ``Unauthorized``. The websocket
+    Any other user id (not an administrator, or unknown) raises ``Unauthorized``. An entity passes
+    its ``_context`` (set by the entity action call; ``None`` when no call set it). The websocket
     API sends it as the error code ``unauthorized``; the UI shows ``exceptions.admin_required``.
     """
-    if context.user_id is None or await _is_admin(hass, context.user_id):
+    if context is None or context.user_id is None or await _is_admin(hass, context.user_id):
         return
     err = Unauthorized(context=context)
     err.translation_domain, err.translation_key = DOMAIN, "admin_required"
