@@ -47,4 +47,4 @@ jobs:
       # The Node of the runner image: no setup action, no install, no dependency.
       - run: node --version
       - run: for f in custom_components/ev_charge_monitor/frontend/*.js; do node --check "$f"; done
-      - run: node --test tests/js
+      - run: node --test tests/js/*.test.mjs  # files, not the folder: Node 24 takes a folder as one module
