@@ -4,6 +4,10 @@ Two series (energy, cost) per vehicle subentry and per configured location (``ot
 ``unknown``: none), built from the Store. The same hours are also imported into the long-term
 statistics of the vehicle's total and month sensors (R29), so their own history reaches back to
 the first session. That import is an upsert by (entity, hour): a second run gives the same rows.
+
+A second family (plan v0.3, 3.1, N2): energy, cost and sessions per vehicle x location pair
+(``other`` and ``unknown`` too), one row per session at the hour of its start. Summed over a
+local month, it gives the month totals of the sensors: each session in its start month.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SUBENTRY_LOCATION, SUBENTRY_VEHICLE
+from .const import DOMAIN, LOCATION_OTHER, LOCATION_UNKNOWN, SUBENTRY_LOCATION, SUBENTRY_VEHICLE
 from .engine.history import split_hours, spread_hours
 from .engine.models import Session, counts
 
@@ -40,7 +44,8 @@ if TYPE_CHECKING:
 
 KWH = Decimal("0.001")
 _KINDS = {SUBENTRY_VEHICLE: "vehicle", SUBENTRY_LOCATION: "location"}
-ENERGY, COST, SAVINGS = "energy", "cost", "savings"
+ENERGY, COST, SAVINGS, SESSIONS = "energy", "cost", "savings", "sessions"
+START_QUANTITIES = (ENERGY, COST, SESSIONS)
 # vehicle sensor keys (total, month) that follow each series
 SENSOR_KEYS = {ENERGY: ("total_energy", "month_energy"), COST: ("total_cost", "month_cost")}
 
@@ -85,26 +90,59 @@ def statistic_id(kind: str, subentry_id: str, quantity: str = ENERGY) -> str:
     return f"{DOMAIN}:{_KINDS[kind]}_{subentry_id.lower()}_{quantity}"
 
 
+def start_id(vehicle_id: str, location_id: str, quantity: str) -> str:
+    """Id of a series of the start family (N2): subentry ids (or other / unknown) only."""
+    return f"{DOMAIN}:start_{vehicle_id.lower()}_{location_id.lower()}_{quantity}"
+
+
+def start_location(rec: StoredSession) -> str:
+    """The location of a session in the start family (no location stored: ``unknown``)."""
+    return rec.session.location_id or LOCATION_UNKNOWN
+
+
+def start_hour(start: datetime) -> datetime:
+    """UTC hour of a session's start row; never in the local month before the start.
+
+    In a zone with a half-hour offset, the start rounded down to the hour can fall in the last
+    half hour of the previous local month: the row then goes to the next hour.
+    """
+    from .runtime import month_start  # import cycle: runtime imports this module
+
+    start = dt_util.as_utc(start)
+    hour = start.replace(minute=0, second=0, microsecond=0)
+    return hour if month_start(hour) == month_start(start) else hour + timedelta(hours=1)
+
+
 def statistic_ids(entry: ConfigEntry) -> list[str]:
-    """All series ids of an entry (a vehicle's savings series too, if it has none yet)."""
+    """All series ids of an entry (a vehicle's savings series too, if it has none yet).
+
+    Start family: each vehicle x (each location, other, unknown) pair.
+    """
+    vehicles = [
+        sid for sid, sub in entry.subentries.items() if sub.subentry_type == SUBENTRY_VEHICLE
+    ]
+    locations = [
+        sid for sid, sub in entry.subentries.items() if sub.subentry_type == SUBENTRY_LOCATION
+    ] + [LOCATION_OTHER, LOCATION_UNKNOWN]
     return [
         statistic_id(sub.subentry_type, sid, q)
         for sid, sub in entry.subentries.items()
         if sub.subentry_type in _KINDS
         for q in (ENERGY, COST, SAVINGS)
         if q != SAVINGS or sub.subentry_type == SUBENTRY_VEHICLE
-    ]
+    ] + [start_id(v, loc, q) for v in vehicles for loc in locations for q in START_QUANTITIES]
 
 
 def session_series(entry: ConfigEntry, rec: StoredSession) -> list[str]:
-    """Series ids that hold this session: energy and cost of its vehicle and its location."""
+    """Series ids that hold this session: energy and cost of its vehicle and its location,
+    and the three series of its vehicle x location pair (start family)."""
     subs = entry.subentries
     return [
         statistic_id(subs[sid].subentry_type, sid, q)
         for sid in (rec.vehicle_id, rec.session.location_id)
         if sid in subs and subs[sid].subentry_type in _KINDS
         for q in (ENERGY, COST)
-    ]
+    ] + [start_id(rec.vehicle_id, start_location(rec), q) for q in START_QUANTITIES]
 
 
 def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
@@ -149,16 +187,67 @@ def async_write(runtime: EvRuntime, since: datetime | None = None) -> None:
             ),
         )
         if rows:
-            async_add_external_statistics(runtime.hass, metadata, rows)
-            if metadata["statistic_id"] not in runtime.store.statistics:
-                runtime.store.statistics.add(metadata["statistic_id"])
-                runtime.store.schedule_save()
+            _add(runtime, metadata, rows)
+    _write_start(runtime)
     _import_sensors(runtime, series, since)
     from . import savings  # import cycle: savings reads this module's cost hours
 
     runtime.entry.async_create_background_task(
         runtime.hass, savings.async_write(runtime), f"{DOMAIN}_savings_{runtime.entry.entry_id}"
     )
+
+
+def _add(runtime: EvRuntime, metadata: StatisticMetaData, rows: list[StatisticData]) -> None:
+    async_add_external_statistics(runtime.hass, metadata, rows)
+    if metadata["statistic_id"] not in runtime.store.statistics:
+        runtime.store.statistics.add(metadata["statistic_id"])
+        runtime.store.schedule_save()
+
+
+def _write_start(runtime: EvRuntime) -> None:
+    """Write the start family from the Store: one row per session, at its start hour.
+
+    ponytail: always every row (one per session, an upsert), so a live end needs no ``since``.
+    A session that leaves a series (delete, implausible, relocate) has its ids cleared first.
+    """
+    pairs: dict[tuple[str, str], dict[datetime, list[Decimal]]] = defaultdict(
+        lambda: defaultdict(lambda: [Decimal(0), Decimal(0), Decimal(0)])
+    )
+    for rec in runtime.store.sessions:
+        if rec.vehicle_id not in runtime.vehicles or not counts(rec.session):
+            continue  # a removed vehicle has no series; implausible: out until accepted
+        s = rec.session
+        row = pairs[rec.vehicle_id, start_location(rec)][start_hour(s.start)]
+        row[0] += s.energy_kwh.quantize(KWH)
+        row[1] += s.cost.total if s.cost else Decimal(0)
+        row[2] += 1
+    currency = runtime.hass.config.currency
+    for (vid, loc), hours in pairs.items():
+        title = f"{runtime.vehicles[vid].name} {runtime.location_name(loc)}"
+        for i, quantity in enumerate(START_QUANTITIES):
+            rows, total = [], Decimal(0)
+            for hour in sorted(hours):
+                total += hours[hour][i]
+                rows.append(
+                    StatisticData(start=hour, state=float(hours[hour][i]), sum=float(total))
+                )
+            _add(
+                runtime,
+                StatisticMetaData(
+                    mean_type=StatisticMeanType.NONE,
+                    has_sum=True,
+                    name=f"{title} {quantity} (by start)",
+                    source=DOMAIN,
+                    statistic_id=start_id(vid, loc, quantity),
+                    unit_class="energy" if quantity == ENERGY else None,
+                    unit_of_measurement={
+                        ENERGY: UnitOfEnergy.KILO_WATT_HOUR,
+                        COST: currency,
+                        SESSIONS: None,
+                    }[quantity],
+                ),
+                rows,
+            )
 
 
 def _import_sensors(

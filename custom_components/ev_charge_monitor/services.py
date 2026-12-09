@@ -10,6 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -39,7 +41,7 @@ from .importer import (
     replay,
 )
 from .meter import ISSUE_PREFIX, MeterLocation, check_dict
-from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
+from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime, month_start
 from .store import StoredSession
 
 _LOGGER = logging.getLogger(__name__)
@@ -774,6 +776,96 @@ async def _set_session_cost(call: ServiceCall) -> ServiceResponse:
     return {"session": session_row(runtime, rec, call.hass.config.currency)}
 
 
+ATTR_MONTHS = "months"
+MONTHLY_TOTALS_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Optional(ATTR_VEHICLE): cv.string,
+        vol.Optional(ATTR_MONTHS, default=12): vol.All(vol.Coerce(int), vol.Range(min=1, max=36)),
+    }
+)
+
+
+async def _get_monthly_totals(call: ServiceCall) -> ServiceResponse:
+    """Totals per local month and location, read from the start-family series (N2).
+
+    Each session counts in the month of its start, as in the sensors. The series to read come
+    from the Store (vehicle x location pairs of its sessions), so a location that is no longer
+    configured still counts under its stored id; the values come from the recorder.
+    """
+    hass, runtime = call.hass, _runtime(call)
+    vehicles = (
+        {_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])}
+        if ATTR_VEHICLE in call.data
+        else set(runtime.vehicles)
+    )
+    pairs = {
+        (rec.vehicle_id, backfill.start_location(rec))
+        for rec in runtime.store.sessions
+        if rec.vehicle_id in vehicles
+    }
+    ids = {
+        backfill.start_id(vid, loc, q): (loc, i)
+        for vid, loc in pairs
+        for i, q in enumerate(backfill.START_QUANTITIES)
+    }
+    first = month_start(dt_util.utcnow())
+    index = first.year * 12 + first.month - 1 - (call.data[ATTR_MONTHS] - 1)
+    first = first.replace(year=index // 12, month=index % 12 + 1)
+    try:
+        stats = (
+            await get_instance(hass).async_add_executor_job(
+                statistics_during_period, hass, first, None, set(ids), "month", None, {"change"}
+            )
+            if ids
+            else {}
+        )
+    except Exception as err:  # not loaded (KeyError), or the query failed: never silent zeros
+        raise _error("recorder_unavailable") from err
+    # month -> location -> [energy, cost, sessions]
+    months: dict[str, dict[str, list[float]]] = {}
+    month = first
+    while month <= dt_util.now():
+        months[month.strftime("%Y-%m")] = {}
+        month = (month + timedelta(days=32)).replace(day=1)
+    for stat, rows in stats.items():
+        loc, i = ids[stat]
+        for row in rows:
+            key = dt_util.as_local(dt_util.utc_from_timestamp(row["start"])).strftime("%Y-%m")
+            if key in months and row.get("change"):
+                months[key].setdefault(loc, [0.0, 0.0, 0.0])[i] += row["change"]
+    order = [*runtime.subentries(SUBENTRY_LOCATION), LOCATION_OTHER, LOCATION_UNKNOWN]
+
+    def _rank(loc: str) -> tuple[int, str]:
+        return (order.index(loc) if loc in order else len(order), loc)
+
+    def _values(energy: float, cost: float, sessions: float) -> dict[str, Any]:
+        return {
+            "sessions": round(sessions),
+            "energy_kwh": round(energy, 3),
+            "cost": round(cost, 2),
+        }
+
+    return {
+        "currency": hass.config.currency,
+        "months": [
+            {
+                "month": key,
+                **_values(*(sum(v[i] for v in locs.values()) for i in range(3))),
+                "locations": [
+                    {
+                        "location_id": loc,
+                        "location": runtime.location_name(loc),
+                        **_values(*locs[loc]),
+                    }
+                    for loc in sorted(locs, key=_rank)
+                ],
+            }
+            for key, locs in months.items()
+        ],
+    }
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
     hass.services.async_register(
@@ -784,6 +876,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
     for name, handler, schema, response in (
+        ("get_monthly_totals", _get_monthly_totals, MONTHLY_TOTALS_SCHEMA, SupportsResponse.ONLY),
         ("add_meter_reading", _add_meter_reading, ADD_SCHEMA, SupportsResponse.OPTIONAL),
         ("edit_meter_reading", _edit_meter_reading, EDIT_SCHEMA, SupportsResponse.OPTIONAL),
         ("delete_meter_reading", _delete_meter_reading, DELETE_SCHEMA, SupportsResponse.NONE),
