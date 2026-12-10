@@ -1,6 +1,7 @@
 {
   "domain": "ev_charge_monitor",
   "name": "EV Charge and Monitoring",
+  "after_dependencies": ["frontend", "http", "panel_custom"],
   "categories": ["energy.ev_charging"],
   "codeowners": ["@acseven"],
   "config_flow": true,
@@ -10,5 +11,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/acseven/ev_charge_monitor/issues",
   "requirements": [],
-  "version": "0.1.14"
+  "version": "0.2.1"
 }

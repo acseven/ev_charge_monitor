@@ -130,6 +130,7 @@ async def test_total_contract_sensors(hass: HomeAssistant, zone, freezer) -> Non
     assert used.attributes["device_class"] == "distance"
     assert used.attributes["period_start"] == "2025-03-10"
     assert used.attributes["period_end"] == "2028-03-10"
+    assert used.attributes["limit"] == 45000.0
     assert _state(hass, "contract_excess_cost").attributes["unit_of_measurement"] == "EUR"
     assert _state(hass, "contract_max_km_day").attributes["unit_of_measurement"] == "km/d"
 

@@ -10,15 +10,19 @@ from decimal import Decimal
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import service
 from homeassistant.util import dt as dt_util
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import backfill
+from .access import require_admin
 from .backfill import session_hours
 from .const import DOMAIN, LOCATION_OTHER, LOCATION_UNKNOWN, SUBENTRY_LOCATION
 from .engine.costs import to_cents
@@ -39,7 +43,7 @@ from .importer import (
     replay,
 )
 from .meter import ISSUE_PREFIX, MeterLocation, check_dict
-from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime
+from .runtime import EvConfigEntry, EvRuntime, VehicleRuntime, month_start
 from .store import StoredSession
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,6 +114,7 @@ def session_row(runtime: EvRuntime, rec: StoredSession, currency: str) -> dict[s
     """One session in the get_sessions response (prototype M shape)."""
     s = rec.session
     vehicle = runtime.vehicles.get(rec.vehicle_id)
+    meter = runtime.meters.get(s.location_id or "")
     return {
         "session_id": s.session_id,
         "vehicle": vehicle.name if vehicle else rec.vehicle_id,
@@ -127,6 +132,7 @@ def session_row(runtime: EvRuntime, rec: StoredSession, currency: str) -> dict[s
         "gaps_min": float(round(s.gaps_min, 1)),
         "flags": sorted(s.flags),
         "source": session_source(s),
+        "meter": None if meter is None else meter.meter_object(rec),
     }
 
 
@@ -269,6 +275,7 @@ def _check(meter: MeterLocation, session_id: str | None) -> dict[str, Any] | Non
 
 
 async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     meter = _meter(runtime, call.data[ATTR_LOCATION])
     try:
@@ -291,6 +298,7 @@ async def _add_meter_reading(call: ServiceCall) -> ServiceResponse:
 
 
 async def _edit_meter_reading(call: ServiceCall) -> ServiceResponse:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     meter, reading = _reading(runtime, call.data[ATTR_READING_ID])
     try:
@@ -307,12 +315,14 @@ async def _edit_meter_reading(call: ServiceCall) -> ServiceResponse:
 
 
 async def _delete_meter_reading(call: ServiceCall) -> None:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     meter, reading = _reading(runtime, call.data[ATTR_READING_ID])
     meter.delete_reading(reading)
 
 
 async def _set_session_meter(call: ServiceCall) -> ServiceResponse:
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     sid = call.data[ATTR_SESSION_ID]
     rec = runtime.store.session(sid)
@@ -391,6 +401,7 @@ MATCH_SCHEMA = vol.Schema(
 
 async def _match_meter_readings(call: ServiceCall) -> ServiceResponse:
     """Auto-match standalone readings to sessions (plan 02, section 8.2); dry run by default."""
+    await require_admin(call.hass, call.context)
     meter = _meter(_runtime(call), call.data[ATTR_LOCATION])
     start, end = dt_util.as_utc(call.data[ATTR_START]), dt_util.as_utc(call.data[ATTR_END])
     if end <= start:
@@ -436,6 +447,7 @@ def _manual_location(runtime: EvRuntime, location: str | None) -> str:
 
 async def _add_session(call: ServiceCall) -> ServiceResponse:
     """One manual past session (plan 02, section 9): flags imported + manual, no alerts."""
+    await require_admin(call.hass, call.context)
     runtime = _runtime(call)
     vehicle_id = _vehicle_id(call.hass, runtime, call.data[ATTR_VEHICLE])
     start, end = dt_util.as_utc(call.data[ATTR_START]), dt_util.as_utc(call.data[ATTR_END])
@@ -546,6 +558,7 @@ async def _import_sessions(call: ServiceCall) -> ServiceResponse:
     and location totals count them; no session event, meter request or reminder; one summary
     notification.
     """
+    await require_admin(call.hass, call.context)
     hass, runtime = call.hass, _runtime(call)
     vehicle = runtime.vehicles[_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])]
     first_day, last_day = call.data[ATTR_START], call.data[ATTR_END]
@@ -655,6 +668,7 @@ async def _delete_session(call: ServiceCall) -> ServiceResponse:
     The vehicle and location series are cleared and rebuilt from the Store: an hour that only
     this session filled has no row in a rebuild, so a plain write would keep its old value.
     """
+    await require_admin(call.hass, call.context)
     runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
     store = runtime.store
     if (rec := store.session(sid)) is None:
@@ -729,6 +743,7 @@ ACCEPT_SESSION_SCHEMA = vol.Schema(_ENTRY | {vol.Required(ATTR_SESSION_ID): cv.s
 
 async def _accept_session(call: ServiceCall) -> ServiceResponse:
     """Accept an implausible imported session: it counts again and is never flagged again."""
+    await require_admin(call.hass, call.context)
     runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
     store = runtime.store
     if (rec := store.session(sid)) is None:
@@ -765,11 +780,106 @@ SET_SESSION_COST_SCHEMA = vol.Schema(
 
 async def _set_session_cost(call: ServiceCall) -> ServiceResponse:
     """Overwrite the cost of any stored session; energy, times and location stay."""
+    await require_admin(call.hass, call.context)
     runtime, sid = _runtime(call), call.data[ATTR_SESSION_ID]
     if (rec := runtime.store.session(sid)) is None:
         raise _error("session_not_found")
     await runtime.async_set_session_cost(rec, _decimal(call.data["cost"]))
     return {"session": session_row(runtime, rec, call.hass.config.currency)}
+
+
+ATTR_MONTHS = "months"
+MONTHLY_TOTALS_SCHEMA = vol.Schema(
+    _ENTRY
+    | {
+        vol.Optional(ATTR_VEHICLE): cv.string,
+        vol.Optional(ATTR_MONTHS, default=12): vol.All(vol.Coerce(int), vol.Range(min=1, max=36)),
+    }
+)
+
+
+async def _get_monthly_totals(call: ServiceCall) -> ServiceResponse:
+    """Totals per local month and location, read from the start-family series (N2).
+
+    Each session counts in the month of its start, as in the sensors. The series to read come
+    from the Store (vehicle x location pairs of its sessions), so a location that is no longer
+    configured still counts under its stored id; the values come from the recorder.
+    """
+    hass, runtime = call.hass, _runtime(call)
+    vehicles = (
+        {_vehicle_id(hass, runtime, call.data[ATTR_VEHICLE])}
+        if ATTR_VEHICLE in call.data
+        else set(runtime.vehicles)
+    )
+    pairs = {
+        (rec.vehicle_id, backfill.start_location(rec))
+        for rec in runtime.store.sessions
+        if rec.vehicle_id in vehicles
+    }
+    ids = {
+        backfill.start_id(vid, loc, q): (loc, i)
+        for vid, loc in pairs
+        for i, q in enumerate(backfill.START_QUANTITIES)
+    }
+    first = month_start(dt_util.utcnow())
+    index = first.year * 12 + first.month - 1 - (call.data[ATTR_MONTHS] - 1)
+    first = first.replace(year=index // 12, month=index % 12 + 1)
+    try:  # never silent zeros: no recorder, or a failed query, is an error
+        recorder = get_instance(hass)
+    except KeyError as err:  # not loaded
+        raise _error("recorder_unavailable") from err
+    try:
+        stats = (
+            await recorder.async_add_executor_job(
+                statistics_during_period, hass, first, None, set(ids), "month", None, {"change"}
+            )
+            if ids
+            else {}
+        )
+    except (SQLAlchemyError, HomeAssistantError) as err:
+        raise _error("recorder_unavailable") from err
+    # month -> location -> [energy, cost, sessions]
+    months: dict[str, dict[str, list[float]]] = {}
+    month = first
+    while month <= dt_util.now():
+        months[month.strftime("%Y-%m")] = {}
+        month = (month + timedelta(days=32)).replace(day=1)
+    for stat, rows in stats.items():
+        loc, i = ids[stat]
+        for row in rows:
+            key = dt_util.as_local(dt_util.utc_from_timestamp(row["start"])).strftime("%Y-%m")
+            if key in months and row.get("change"):
+                months[key].setdefault(loc, [0.0, 0.0, 0.0])[i] += row["change"]
+    order = [*runtime.subentries(SUBENTRY_LOCATION), LOCATION_OTHER, LOCATION_UNKNOWN]
+
+    def _rank(loc: str) -> tuple[int, str]:
+        return (order.index(loc) if loc in order else len(order), loc)
+
+    def _values(energy: float, cost: float, sessions: float) -> dict[str, Any]:
+        return {
+            "sessions": round(sessions),
+            "energy_kwh": round(energy, 3),
+            "cost": round(cost, 2),
+        }
+
+    return {
+        "currency": hass.config.currency,
+        "months": [
+            {
+                "month": key,
+                **_values(*(sum(v[i] for v in locs.values()) for i in range(3))),
+                "locations": [
+                    {
+                        "location_id": loc,
+                        "location": runtime.location_name(loc),
+                        **_values(*locs[loc]),
+                    }
+                    for loc in sorted(locs, key=_rank)
+                ],
+            }
+            for key, locs in months.items()
+        ],
+    }
 
 
 def async_setup_services(hass: HomeAssistant) -> None:
@@ -782,6 +892,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
     for name, handler, schema, response in (
+        ("get_monthly_totals", _get_monthly_totals, MONTHLY_TOTALS_SCHEMA, SupportsResponse.ONLY),
         ("add_meter_reading", _add_meter_reading, ADD_SCHEMA, SupportsResponse.OPTIONAL),
         ("edit_meter_reading", _edit_meter_reading, EDIT_SCHEMA, SupportsResponse.OPTIONAL),
         ("delete_meter_reading", _delete_meter_reading, DELETE_SCHEMA, SupportsResponse.NONE),

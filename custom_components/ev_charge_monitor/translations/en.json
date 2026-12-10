@@ -408,6 +408,18 @@
         }
       }
     },
+    "get_monthly_totals": {
+      "name": "Get monthly totals",
+      "description": "Returns the sessions, energy and cost of each month, per location. Each session counts in the month of its start.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration entry",
+          "description": "The EV Charge and Monitoring entry."
+        },
+        "vehicle": { "name": "Vehicle", "description": "Only sessions of this vehicle." },
+        "months": { "name": "Months", "description": "Number of months, the current month included (1 to 36, default 12)." }
+      }
+    },
     "add_meter_reading": {
       "name": "Add meter reading",
       "description": "Stores a reading of a location's own meter.",
@@ -589,12 +601,14 @@
     }
   },
   "exceptions": {
+    "admin_required": { "message": "Only an administrator can change charging sessions and meter readings." },
     "unknown_vehicle": { "message": "The device is not a vehicle of this entry." },
     "session_not_found": { "message": "No stored session has this id." },
     "session_not_implausible": { "message": "This session is not marked implausible." },
     "session_is_live": { "message": "A live session cannot be deleted. Only imported and manual sessions can." },
     "unknown_location": { "message": "Unknown location: {location}." },
     "end_before_start": { "message": "The end date is before the start date." },
+    "recorder_unavailable": { "message": "The recorder statistics are not available. Try again later." },
     "reading_below_previous": {
       "message": "The reading is below the previous one. Set \"Meter swap\" if the meter was replaced."
     },

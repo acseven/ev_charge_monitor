@@ -31,6 +31,25 @@ get_sessions:
       selector:
         boolean:
 
+get_monthly_totals:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: ev_charge_monitor
+    vehicle:
+      selector:
+        device:
+          integration: ev_charge_monitor
+    months:
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 36
+          mode: box
+
 add_meter_reading:
   fields:
     config_entry_id: &entry

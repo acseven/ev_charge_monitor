@@ -18,6 +18,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from . import backfill
+from .access import event_from_admin
 from .const import (
     CONF_CHECK_ABS_KWH,
     CONF_CHECK_BELOW_PCT,
@@ -231,6 +232,37 @@ class MeterLocation:
         if self.meter_kwh(rec.session.session_id) is None:
             return TO_COMPLETE
         return rec.meter_mark.value
+
+    def missing(self, session_id: str) -> str | None:
+        """``start``, ``end`` or ``both`` for a missing reading; None when none is missing."""
+        no_start = self.store.session_reading(session_id, ReadingKind.START) is None
+        no_end = self.store.session_reading(session_id, ReadingKind.END) is None
+        if no_start and no_end:
+            return "both"
+        return "start" if no_start else "end" if no_end else None
+
+    def meter_object(self, rec: StoredSession) -> dict[str, Any]:
+        """The ``meter`` object of a ``get_sessions`` row (plan v0.3, N3)."""
+        sid = rec.session.session_id
+
+        def point(kind: ReadingKind) -> dict[str, Any] | None:
+            r = self.store.session_reading(sid, kind)
+            if r is None:
+                return None
+            return {
+                "reading_id": r.reading_id,
+                "value_kwh": float(round(r.value_kwh, 3)),
+                "at": r.ts.isoformat(),
+            }
+
+        kwh = self.meter_kwh(sid)
+        return {
+            "start": point(ReadingKind.START),
+            "end": point(ReadingKind.END),
+            "kwh": None if kwh is None else float(round(kwh, 3)),
+            "status": self.status(rec),
+            "missing": self.missing(sid),
+        }
 
     def divergent(self) -> list[StoredSession]:
         """Divergent live sessions here (Repairs issues), older ones with readings included."""
@@ -816,11 +848,17 @@ class MeterLocation:
             persistent_notification.async_dismiss(self.hass, notification_id)
 
 
-@callback
-def async_handle_action_event(runtime: EvRuntime, event: Event) -> None:
-    """Route an EVCM_* notification action to its meter location."""
+async def async_handle_action_event(runtime: EvRuntime, event: Event) -> None:
+    """Route an EVCM_* notification action to its meter location; only the phone of an admin.
+
+    HA sets ``event.context`` from the phone registration (its owner), not from the payload. A
+    refused action changes nothing, keeps the tag for an administrator and sends no reply push.
+    """
     action = str(event.data.get("action", ""))
     if not action.startswith(ACTION_PREFIX):
+        return
+    if not await event_from_admin(runtime.hass, event.context):
+        _LOGGER.warning("Meter action refused: the phone owner is not an administrator")
         return
     verb, _, tag = action.removeprefix(ACTION_PREFIX).partition("_")
     info = runtime.store.notifications.get(tag)

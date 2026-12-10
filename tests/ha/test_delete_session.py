@@ -71,7 +71,9 @@ async def test_delete_imported_session(hass: HomeAssistant, zone) -> None:
     assert dry["session"]["session_id"] == sid
     assert dry["session"]["source"] == "imported"
     assert [(r["reading_id"], r["kind"]) for r in dry["readings"]] == [(r1, "start"), (r2, "end")]
-    assert dry["statistics"] == [VEHICLE_STAT, VEHICLE_COST, LOCATION_STAT, LOCATION_COST]
+    assert dry["statistics"] == [VEHICLE_STAT, VEHICLE_COST, LOCATION_STAT, LOCATION_COST] + [
+        backfill.start_id("vehicle1", LOCATION_ID, q) for q in backfill.START_QUANTITIES
+    ]
     assert [r.to_dict() for r in store.meter_readings] == readings
     assert store.sessions == sessions
     assert "evcm_tag" in store.notifications
@@ -143,7 +145,10 @@ async def test_delete_rebuilds_series(hass: HomeAssistant, zone, freezer) -> Non
     energy = sum(r[1] for r in gone)
 
     real = await _delete(hass, entry, away.session.session_id, dry_run=False)
-    assert real["statistics"] == [VEHICLE_STAT, VEHICLE_COST]  # "other" location: no series
+    # "other" location: no hourly series; its start-family series (N2) only
+    assert real["statistics"] == [VEHICLE_STAT, VEHICLE_COST] + [
+        backfill.start_id("vehicle1", "other", q) for q in backfill.START_QUANTITIES
+    ]
 
     after = await _rows(hass, VEHICLE_STAT)
     assert [r for r in after if DAY1 + D <= r[0] < DAY1 + 3 * D] == []  # deleted hours gone

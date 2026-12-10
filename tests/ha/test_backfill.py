@@ -65,6 +65,9 @@ def written(monkeypatch) -> list[str]:
     real = backfill.async_add_external_statistics
 
     def spy(hass, metadata, rows):
+        if ":start_" in metadata["statistic_id"]:  # N2 family: test_monthly_totals.py
+            real(hass, metadata, rows)
+            return
         ids.append(metadata["statistic_id"])
         assert metadata["source"] == "ev_charge_monitor"
         units = ("kWh", "energy") if metadata["statistic_id"].endswith("_energy") else ("EUR", None)

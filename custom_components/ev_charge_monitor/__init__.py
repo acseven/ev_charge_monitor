@@ -10,8 +10,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from . import contract, savings
+from . import contract, frontend, savings
 from .backfill import async_clear, async_write, statistic_ids
 from .const import DOMAIN
 from .meter import EVENT_ACTION, async_handle_action_event, async_sync_meters
@@ -92,9 +93,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvConfigEntry) -> None:
 
     # Subentry add/edit/remove and options changes do not reload the entry by themselves.
     entry.async_on_unload(entry.add_update_listener(_async_update))
+    await frontend.async_register(hass, str((await async_get_integration(hass, DOMAIN)).version))
 
 
 async def _async_rebuild(runtime: EvRuntime) -> None:
+    # Start family (N2): its row hour depends on the time zone, so a zone change would leave
+    # the old row next to the new one. Cleared first; the write rebuilds it (FIFO in the recorder).
+    ids = runtime.store.statistics | set(statistic_ids(runtime.entry))
+    async_clear(runtime.hass, sorted(i for i in ids if i.startswith(f"{DOMAIN}:start_")))
     async_write(runtime)
 
 
@@ -102,6 +108,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: EvConfigEntry) -> None:
     """Unload platforms and write the Store now."""
     await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
     await entry.runtime_data.store.async_save()
+    frontend.async_unregister(hass)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EvConfigEntry) -> None:

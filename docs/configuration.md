@@ -40,7 +40,9 @@ Sessions outside every location use **Price at other / public locations** (integ
 The location sensors for this month (energy, cost, sessions, and the meter energy, losses and
 divergent count) include all sessions of the month: live, imported and manual, and a charge in
 progress once it is above the minimum session energy. An import, a manual session or a delete
-changes them at once. In the Energy dashboard, use only the location external statistic, not the
+changes them at once. Every location sensor has the attribute `location_id` (the same value as in the
+`get_sessions` rows). The sensor **To complete** also has `missing`: for each session, `start`, `end` or
+`both`. In the Energy dashboard, use only the location external statistic, not the
 location **Energy this month** sensor. A charge that spans midnight at the end of a
 month counts in the month in which it started: the location month sensors stop counting it at
 the rollover, and the export and the statistics put all of it in the old month.
@@ -178,7 +180,7 @@ The first four fields go together: fill all of them, or none (no contract).
 
 | Sensor | Value |
 | --- | --- |
-| Contract km used | Km since the start of the period (the contract year, or the full contract). Attributes: period start and end, and `year_start_estimated`. |
+| Contract km used | Km since the start of the period (the contract year, or the full contract). Attributes: period start and end, `limit` (the km limit of the period, in km), and `year_start_estimated`. |
 | Contract km left | Limit − km used. Negative: above the limit. |
 | Contract km forecast (90-day pace) | Km used + the km per day of the last 90 days × the days left. |
 | Contract km forecast (average pace) | Km used + the km per day since the contract start × the days left. |
@@ -198,11 +200,32 @@ excess goes above 0 km, then again at each step (default 10 % of the limit). It 
 and, with a price, the cost. It is checked once per hour, and a level is sent at most once per
 period. The contract values are not in diagnostics or logs.
 
+## Card and side panel
+
+The card (`custom:ev-charge-monitor-card`) and the side panel load with the integration; no
+resource to add. They read the sessions with `get_sessions` and `get_monthly_totals`, so they
+show what the actions return.
+
+| Card option | Meaning |
+| --- | --- |
+| `vehicle` | Required. The vehicle device id. The card picker and the editor fill it. |
+| `entry` | Optional. The config entry id. Default: the entry of the vehicle. |
+| `tab` | Optional. The tab shown first: `month`, `sessions`, `chart` or `contract`. The Contract tab shows only for a vehicle with a contract; otherwise `contract` falls back to `month`. |
+
+The panel has one `get_sessions` call for each config entry. Its period filter sets `start`:
+**This month** is the first day of the month, **Last 30 days** is 30 days back, **This year** is 1 January;
+**All** sends no `start`. The panel never sends `end`. Vehicle, location, source and status are
+filters in the browser. The sidebar title follows the Home Assistant language: `pt` gives
+**Carregamentos**, any other language gives **Charging**. The panel is open to all users
+(`require_admin` is off); the edit and delete buttons show only for an administrator, and the
+actions refuse everyone else (see below).
+
 ## Actions
 
 | Action | What it does |
 | --- | --- |
-| `get_sessions` | Returns the sessions that match the filters (vehicle, location, dates, limit), with totals. |
+| `get_sessions` | Returns the sessions that match the filters (vehicle, location, `start` and `end` dates, limit), with totals. Each row has a `meter` object at a meter location (`start` and `end` readings, `kwh`, `status`, `missing`), else `null`. |
+| `get_monthly_totals` | Returns, for each of the last `months` local months (1 to 36, default 12, the current month included), the sessions, energy and cost, in total and per location (also `other` and `unknown`). Optional `vehicle`. Each session counts in the month of its start, as in the month sensors; an implausible session does not count. A month with no session is listed with zeros. The values come from the recorder: if the recorder statistics are not available, the action fails (`recorder_unavailable`). See below. |
 | `import_sessions` | Imports past sessions from the recorder history. A dry run stores nothing; a real import stores the new sessions, skips the ones that overlap stored sessions and sends one summary notification. |
 | `add_session` | Stores one past session by hand. The live sensors do not change. |
 | `delete_session` | Deletes one imported or manual session (not a live one). Its meter readings become standalone again, and the energy and cost statistics of its vehicle and location are rebuilt from the stored sessions. A dry run (the default) changes nothing. |
@@ -214,6 +237,45 @@ period. The contract values are not in diagnostics or logs.
 | `set_session_meter` | Sets the start and end readings of a session, or accepts a divergence. |
 | `export_meter_readings` | Returns the sessions of a meter location in one month, with totals, and optionally a table as text. Each row has a `source`: `live`, `imported` or `manual`. |
 | `match_meter_readings` | Links the standalone readings of a meter location in a period to the one session that starts or ends near each reading. A start or an end can be up to the window (default 120 min) before or after the reading; when one session is both, the nearer one counts. A dry run (the default) stores nothing; readings with no candidate or more than one stay standalone and are listed. It can also move an imported session from `unknown` (see below). |
+
+`get_sessions` takes `start` and `end` as dates in the Home Assistant time zone. `start` counts
+from 00:00 of that day, and `end` is inclusive (to the end of that day). `end` before `start`
+fails (`end_before_start`). Without them, all stored sessions match. `limit` keeps the newest rows.
+
+### Monthly totals statistics
+
+For `get_monthly_totals`, the integration writes one more family of external statistics: for each
+vehicle and location pair (also `other` and `unknown`), three series: energy (kWh), cost and
+sessions. Example id: `ev_charge_monitor:start_<vehicle id>_<location id>_energy`. Each session
+gives one row in each series, at the hour of its start (UTC), with its full energy, its full cost
+and 1. In a time zone with a half-hour offset, a session in the first half hour of a month has its
+row at the next hour, so it stays in its month. These series are not for the Energy dashboard: use
+the location series. They are rebuilt from the stored sessions at each start, so if you delete them
+(Developer tools, Statistics), a restart brings them back. A session at a location that you removed
+still counts, under its location id.
+
+### Who can use the actions
+
+| Action | Administrator | Other user | No user (automation, script) |
+| --- | --- | --- | --- |
+| `get_sessions`, `get_monthly_totals`, `export_meter_readings` | Yes | Yes | Yes |
+| `import_sessions`, `add_session`, `delete_session`, `accept_session`, `set_session_cost`, `add_meter_reading`, `edit_meter_reading`, `delete_meter_reading`, `set_session_meter`, `match_meter_readings` | Yes | `Unauthorized` | Yes |
+| Phone notification actions (**Use**, **Enter value**, **Fix reading**, **Accept**) | Yes, if the phone is registered under an administrator | No change | Not applicable |
+
+Only an administrator can change sessions and readings. The edit actions (`import_sessions`,
+`add_session`, `delete_session`, `accept_session`, `set_session_cost`, `add_meter_reading`,
+`edit_meter_reading`, `delete_meter_reading`, `set_session_meter`, `match_meter_readings`) refuse a
+user that is not an administrator with an `Unauthorized` error, and change nothing. An automation
+or a script that runs on its own (no user) can still use them. The read actions (`get_sessions`,
+`get_monthly_totals`, `export_meter_readings`) stay open to all users. The same rule applies to the dashboard
+entities that write: the **Register start reading** and **Register end reading** buttons, and the
+vehicle's **Last session cost** number.
+
+The phone notification actions (**Use**, **Enter value**, **Fix reading**, **Accept**) work
+only when the phone is registered in the Companion app by an administrator. A tap from the phone
+of another user changes nothing: the log shows one warning, no reply is sent, and the
+notification stays, so an administrator can still answer it. Register the reading-request phone
+under an administrator.
 
 ### Implausible imported sessions
 
